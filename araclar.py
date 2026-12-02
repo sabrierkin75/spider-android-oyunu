@@ -15,33 +15,51 @@ from motor import rgb_to_hex
 
 BASLANGIC_DIZINI = "/storage/emulated/0/" if platform == "android" else os.getcwd()
 
-def android_izinlerini_iste():
-    """Android 11+ dahil tüm depolama izinlerini ister."""
+def android_izinlerini_iste(log_cb=print):
+    """Android 11-14+ cihazlarda medya ve tüm dosyalara erişim izinlerini kesin olarak ister."""
     if platform != "android":
         return
     try:
-        from android.permissions import request_permissions, Permission
-        request_permissions([
-            Permission.READ_EXTERNAL_STORAGE,
-            Permission.WRITE_EXTERNAL_STORAGE,
-            "android.permission.READ_MEDIA_IMAGES",
-            "android.permission.READ_MEDIA_VIDEO"
-        ])
         from jnius import autoclass
+        from android.permissions import request_permissions, Permission
+
         Build = autoclass("android.os.Build")
-        if Build.VERSION.SDK_INT >= 30:
+        sdk = Build.VERSION.SDK_INT
+
+        # 1. Standart veya Android 13+ Medya İzinlerini İste
+        if sdk >= 33:
+            request_permissions([
+                "android.permission.READ_MEDIA_IMAGES",
+                "android.permission.READ_MEDIA_VIDEO"
+            ])
+        else:
+            request_permissions([
+                Permission.READ_EXTERNAL_STORAGE,
+                Permission.WRITE_EXTERNAL_STORAGE
+            ])
+
+        # 2. Android 11+ (API 30+) Tüm Dosyalara Erişim Ayar Ekranını Aç
+        if sdk >= 30:
             Environment = autoclass("android.os.Environment")
             if not Environment.isExternalStorageManager():
                 Intent = autoclass("android.content.Intent")
                 Settings = autoclass("android.provider.Settings")
                 Uri = autoclass("android.net.Uri")
                 PythonActivity = autoclass("org.kivy.android.PythonActivity")
-                intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                uri = Uri.fromParts("package", PythonActivity.mActivity.getPackageName(), None)
-                intent.setData(uri)
-                PythonActivity.mActivity.startActivity(intent)
+                
+                activity = PythonActivity.mActivity
+                paket_adi = activity.getPackageName()
+                uri = Uri.parse(f"package:{paket_adi}")
+                
+                try:
+                    intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, uri)
+                    activity.startActivity(intent)
+                except Exception:
+                    # Cihaz özel ayar sayfasını desteklemiyorsa genel listeyi aç
+                    intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                    activity.startActivity(intent)
     except Exception as e:
-        print("İzin uyarısı:", e)
+        log_cb(f"İzin hatası: {e}")
 
 class DosyaSeciciPopup(Popup):
     """Klasör veya tekil dosya seçmek için dokunmatik pencere."""
