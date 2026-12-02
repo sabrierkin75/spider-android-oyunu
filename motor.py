@@ -60,10 +60,10 @@ def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, toler
         son_resim = cv2.merge([bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2], alpha])
         dosya_adi, _ = os.path.splitext(os.path.basename(dosya_yolu))
         cv2.imwrite(os.path.join(kayit_klasoru, f"{dosya_adi}_seffaf.png"), son_resim)
-        log_cb(f"✨ Şeffaflaştırıldı: {os.path.basename(dosya_yolu)}")
+        log_cb(f" — Şeffaflaştırıldı: {os.path.basename(dosya_yolu)}")
         return True
     except Exception as e:
-        log_cb(f"❌ Hata ({os.path.basename(dosya_yolu)}): {e}")
+        log_cb(f" — Hata ({os.path.basename(dosya_yolu)}): {e}")
         return False
 
 def resim_arka_planini_otomatik_sil_opencv(dosya_yolu, kayit_klasoru, log_cb=print):
@@ -85,10 +85,10 @@ def resim_arka_planini_otomatik_sil_opencv(dosya_yolu, kayit_klasoru, log_cb=pri
         son_resim = cv2.merge([bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2], otomatik_alpha])
         dosya_adi, _ = os.path.splitext(os.path.basename(dosya_yolu))
         cv2.imwrite(os.path.join(kayit_klasoru, f"{dosya_adi}_keskin_seffaf.png"), son_resim)
-        log_cb(f"🤖 Otomatik Silindi: {os.path.basename(dosya_yolu)}")
+        log_cb(f" — Otomatik Silindi: {os.path.basename(dosya_yolu)}")
         return True
     except Exception as e:
-        log_cb(f"❌ Hata ({os.path.basename(dosya_yolu)}): {e}")
+        log_cb(f" — Hata ({os.path.basename(dosya_yolu)}): {e}")
         return False
 
 def dosya_isimlerini_temizle(hedef_dizin, silinecek_metin, log_cb=print):
@@ -105,7 +105,7 @@ def dosya_isimlerini_temizle(hedef_dizin, silinecek_metin, log_cb=print):
                 tam_yeni = os.path.join(hedef_dizin, f"{yeni_ad}_{sayac}{uzanti}")
                 sayac += 1
             os.rename(tam_eski, tam_yeni)
-            log_cb(f"📝 {dosya_adi} -> {os.path.basename(tam_yeni)}")
+            log_cb(f" — {dosya_adi} -> {os.path.basename(tam_yeni)}")
             degisen += 1
     return degisen
 
@@ -124,7 +124,7 @@ def dinamik_kareleri_kirp(hedef_dizin, cikis_klasoru, miktarlar, log_cb=print):
         if sag <= sol or alt <= ust:
             continue
         cv2.imwrite(os.path.join(cikis_klasoru, dosya), resim[ust:alt, sol:sag])
-        log_cb(f"✅ Kırpıldı: {dosya}")
+        log_cb(f" — Kırpıldı: {dosya}")
 
 def toplu_dondur_ve_aynala(hedef_dizin, action, log_cb=print):
     dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
@@ -139,7 +139,7 @@ def toplu_dondur_ve_aynala(hedef_dizin, action, log_cb=print):
         elif action == '4': img = cv2.flip(img, 1)
         elif action == '5': img = cv2.flip(img, 0)
         cv2.imwrite(path, img)
-        log_cb(f"🔄 Dönüştürüldü: {dosya}")
+        log_cb(f" — Dönüştürüldü: {dosya}")
 
 def roket_merkezini_bul(img_np, govde_rgb, kanat_rgb):
     if len(img_np.shape) < 3:
@@ -186,13 +186,13 @@ def gif_karelerini_ayir_ve_merkezle(gif_yolu, cikis_klasoru, odakli=False, govde
                 cv2.imwrite(os.path.join(cikis_klasoru, f"bos_kare_{kare_no}.png"), frame_bgra)
         else:
             cv2.imwrite(os.path.join(cikis_klasoru, f"kare_{kare_no}.png"), frame_bgra)
-        log_cb(f"🎬 Kare {kare_no} işlendi.")
+        log_cb(f"— Kare {kare_no} işlendi.")
         kare_no += 1
         try:
             gif_img.seek(gif_img.tell() + 1)
         except EOFError:
             break
-    log_cb(f"🎉 Toplam {kare_no} kare aktarıldı.")
+    log_cb(f"— Toplam {kare_no} kare aktarıldı.")
 
 def maske_ve_duz_renk_uret(hedef_dizin, secilen_rgb, log_cb=print):
     dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
@@ -216,12 +216,12 @@ def maske_ve_duz_renk_uret(hedef_dizin, secilen_rgb, log_cb=print):
         b_arka[:] = secilen_bgr
         maske_3k = cv2.merge([maske, maske, maske])
         cv2.imwrite(os.path.join(hedef_dizin, f"{dosya_adi}_{hex_adi}{uzanti}"), np.where(maske_3k == 255, bgr, b_arka))
-        log_cb(f"🎭 Maskelendi: {dosya}")
+        log_cb(f" — Maskelendi: {dosya}")
 
 def toplu_resimden_gif_uret(hedef_dizin, cikis_gif_adi, kare_hizi_ms=100, sonsuz_dongu=True, log_cb=print):
     dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
     if not dosyalar:
-        log_cb("⚠️ Klasörde resim bulunamadı.")
+        log_cb(" — Klasörde resim bulunamadı.")
         return False
     dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', m)])
     kareler = []
@@ -229,7 +229,7 @@ def toplu_resimden_gif_uret(hedef_dizin, cikis_gif_adi, kare_hizi_ms=100, sonsuz
         try:
             kareler.append(Image.open(os.path.join(hedef_dizin, d)).convert("RGBA"))
         except Exception as e:
-            log_cb(f"⚠️ {d} atlandı: {e}")
+            log_cb(f" — {d} atlandı: {e}")
     if not kareler:
         return False
     cikis_yolu = os.path.join(hedef_dizin, f"{cikis_gif_adi}.gif")
@@ -238,7 +238,7 @@ def toplu_resimden_gif_uret(hedef_dizin, cikis_gif_adi, kare_hizi_ms=100, sonsuz
         cikis_yolu = os.path.join(hedef_dizin, f"{cikis_gif_adi}_{sayac}.gif")
         sayac += 1
     kareler[0].save(cikis_yolu, save_all=True, append_images=kareler[1:], duration=kare_hizi_ms, loop=0 if sonsuz_dongu else 1, disposal=2)
-    log_cb(f"🎉 GIF Üretildi: {os.path.basename(cikis_yolu)}")
+    log_cb(f" — GIF Üretildi: {os.path.basename(cikis_yolu)}")
     return True
 
 def resimleri_orantili_boyutlandir(hedef_dizin, cikis_klasoru, yeni_genislik=None, yeni_yukseklik=None, yuzde_oran=None, log_cb=print):
@@ -261,7 +261,7 @@ def resimleri_orantili_boyutlandir(hedef_dizin, cikis_klasoru, yeni_genislik=Non
             continue
         interp = cv2.INTER_AREA if (h_g < g) else cv2.INTER_CUBIC
         cv2.imwrite(os.path.join(cikis_klasoru, dosya), cv2.resize(img, (h_g, h_y), interpolation=interp))
-        log_cb(f"📐 Boyutlandırıldı: {dosya} -> {h_g}x{h_y}")
+        log_cb(f" — Boyutlandırıldı: {dosya} -> {h_g}x{h_y}")
 
 def tuval_boyutunu_genislet_gelismis(hedef_dizin, cikis_klasoru, mod="kenar", miktarlar=None, hedef_w=None, hedef_h=None, hiza=5, dolgu_tipi="sabit", arka_plan_bgra=(0, 0, 0, 0), log_cb=print):
     os.makedirs(cikis_klasoru, exist_ok=True)
@@ -301,7 +301,7 @@ def tuval_boyutunu_genislet_gelismis(hedef_dizin, cikis_klasoru, mod="kenar", mi
         ad, uz = os.path.splitext(dosya)
         hedef_uz = ".png" if (dolgu_tipi == "sabit" and arka_plan_bgra[3] == 0) else uz
         cv2.imwrite(os.path.join(cikis_klasoru, f"{ad}{hedef_uz}"), genis)
-        log_cb(f"🖼️ Kanvas Hazır: {dosya}")
+        log_cb(f" — Kanvas Hazır: {dosya}")
 
 def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, atlama_adimi=1, log_cb=print):
     """APK içinde FFPyPlayer (dahili FFmpeg) ile videoyu PNG karelerine ayırır."""
@@ -328,9 +328,9 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, atlama_adimi=1, log_c
                 cv2.imwrite(os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png"), bgr_img)
                 kaydedilen += 1
                 if kaydedilen % 20 == 0:
-                    log_cb(f"⏳ {kaydedilen} kare kaydedildi...")
+                    log_cb(f" — {kaydedilen} kare kaydedildi...")
             okunan += 1
         player.close_player()
-        log_cb(f"🎉 Toplam {kaydedilen} PNG karesi çıkarıldı.")
+        log_cb(f" — Toplam {kaydedilen} PNG karesi çıkarıldı.")
     except Exception as e:
-        log_cb(f"❌ Video hatası: {e}")
+        log_cb(f" — Video hatası: {e}")

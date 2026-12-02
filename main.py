@@ -145,18 +145,18 @@ class MedyaStudyosuApp(App):
         izgara.bind(minimum_height=izgara.setter("height"))
 
         menuler = [
-            ("1. Arka Planı Şeffaf Yap", self.menu_1_seffaf),
-            ("2. Kenar Kırpma (Toplu)", self.menu_2_kirp),
-            ("3. Dosya Adından Metin Sil", self.menu_3_isim),
-            ("4. GIF -> PNG Karelerine Ayır", self.menu_4_gif_ayir),
-            ("5. GIF Roket Odakla / Ortala", self.menu_5_roket),
-            ("6. Döndür ve Aynala", self.menu_6_dondur),
-            ("7. Maske & Düz Arka Plan", self.menu_7_maske),
-            ("8. Orantılı Boyutlandır", self.menu_8_boyut),
-            ("9. Resimlerden GIF Üret", self.menu_9_gif_yap),
-            ("10. Kanvas (Tuval) Genişlet", self.menu_10_kanvas),
-            ("11. Renk Seçici & RGB Sürgü", self.menu_11_renk),
-            ("12. Video -> PNG Karelerine Ayır", self.menu_12_video),
+            (" • 1. Arka Planı Şeffaf Yap", self.menu_1_seffaf),
+            (" • 2. Kenar Kırpma (Toplu)", self.menu_2_kirp),
+            (" • 3. Dosya Adından Metin Sil", self.menu_3_isim),
+            (" • 4. GIF -> PNG Karelerine Ayır", self.menu_4_gif_ayir),
+            (" • 5. GIF Roket Odakla / Ortala", self.menu_5_roket),
+            (" • 6. Döndür ve Aynala", self.menu_6_dondur),
+            (" • 7. Maske & Düz Arka Plan", self.menu_7_maske),
+            (" • 8. Orantılı Boyutlandır", self.menu_8_boyut),
+            (" • 9. Resimlerden GIF Üret", self.menu_9_gif_yap),
+            (" • 10. Kanvas (Tuval) Genişlet", self.menu_10_kanvas),
+            (" • 11. Renk Seçici & RGB Sürgü", self.menu_11_renk),
+            (" • 12. Video -> PNG Karelerine Ayır", self.menu_12_video),
         ]
 
         for yazi, fonksiyon in menuler:

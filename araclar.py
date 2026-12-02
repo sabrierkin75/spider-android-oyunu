@@ -16,27 +16,29 @@ from motor import rgb_to_hex
 BASLANGIC_DIZINI = "/storage/emulated/0/" if platform == "android" else os.getcwd()
 
 def android_izinlerini_iste(log_cb=print):
-    """Android 11-14+ cihazlarda medya ve tüm dosyalara erişim izinlerini kesin olarak ister."""
+    """Hem Pydroid 3'te hatasız çalışır hem de gerçek APK'da tüm dosya izinlerini ister."""
     if platform != "android":
         return
     try:
         from jnius import autoclass
-        from android.permissions import request_permissions, Permission
+        Build_VERSION = autoclass("android.os.Build$VERSION")
+        sdk = Build_VERSION.SDK_INT
 
-        Build = autoclass("android.os.Build")
-        sdk = Build.VERSION.SDK_INT
-
-        # 1. Standart veya Android 13+ Medya İzinlerini İste
-        if sdk >= 33:
-            request_permissions([
-                "android.permission.READ_MEDIA_IMAGES",
-                "android.permission.READ_MEDIA_VIDEO"
-            ])
-        else:
-            request_permissions([
-                Permission.READ_EXTERNAL_STORAGE,
-                Permission.WRITE_EXTERNAL_STORAGE
-            ])
+        # 1. Standart veya Android 13+ Medya İzinlerini İste (Pydroid 3'te sessizce atlanır)
+        try:
+            from android.permissions import request_permissions, Permission
+            if sdk >= 33:
+                request_permissions([
+                    "android.permission.READ_MEDIA_IMAGES",
+                    "android.permission.READ_MEDIA_VIDEO"
+                ])
+            else:
+                request_permissions([
+                    Permission.READ_EXTERNAL_STORAGE,
+                    Permission.WRITE_EXTERNAL_STORAGE
+                ])
+        except Exception:
+            pass
 
         # 2. Android 11+ (API 30+) Tüm Dosyalara Erişim Ayar Ekranını Aç
         if sdk >= 30:
@@ -45,21 +47,25 @@ def android_izinlerini_iste(log_cb=print):
                 Intent = autoclass("android.content.Intent")
                 Settings = autoclass("android.provider.Settings")
                 Uri = autoclass("android.net.Uri")
-                PythonActivity = autoclass("org.kivy.android.PythonActivity")
                 
-                activity = PythonActivity.mActivity
-                paket_adi = activity.getPackageName()
-                uri = Uri.parse(f"package:{paket_adi}")
-                
+                # Pydroid 3 veya Gerçek APK aktif penceresini bul
                 try:
-                    intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, uri)
-                    activity.startActivity(intent)
+                    PythonActivity = autoclass("org.kivy.android.PythonActivity")
+                    activity = PythonActivity.mActivity
                 except Exception:
-                    # Cihaz özel ayar sayfasını desteklemiyorsa genel listeyi aç
-                    intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                    activity.startActivity(intent)
+                    return
+
+                if activity:
+                    paket_adi = activity.getPackageName()
+                    uri = Uri.parse(f"package:{paket_adi}")
+                    try:
+                        intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, uri)
+                        activity.startActivity(intent)
+                    except Exception:
+                        intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                        activity.startActivity(intent)
     except Exception as e:
-        log_cb(f"İzin hatası: {e}")
+        log_cb(f"İzin bilgisi: {e}")
 
 def ekrani_acik_tut(aktif=True):
     """Uygulama açıkken telefon ekranının (arka ışığın) kapanmasını engeller."""
