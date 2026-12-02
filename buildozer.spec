@@ -25,4 +25,4 @@ android.enable_androidx = 1
 android.sdk_buildtools_source = cmdline-tools
 android.accept_sdk_license = True
 p4a.branch = release-2024.01.21
-android.permissions = READ_EXTERNAL_STORAGE, WRITE_EXTERNAL_STORAGE, MANAGE_EXTERNAL_STORAGE, READ_MEDIA_IMAGES, READ_MEDIA_VIDEO
+android.permissions = READ_EXTERNAL_STORAGE, WRITE_EXTERNAL_STORAGE, MANAGE_EXTERNAL_STORAGE, READ_MEDIA_IMAGES, READ_MEDIA_VIDEO, WAKE_LOCK
