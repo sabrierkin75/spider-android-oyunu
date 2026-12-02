@@ -47,5 +47,5 @@ jobs:
     - name: Üretilen APK Dosyasını artifact Olarak Yükle
       uses: actions/upload-artifact@v4
       with:
-        name: Medya-Stüdyosu_arm64-v8a
+        name: Medya-Studyosu_arm64-v8a
         path: bin/*.apk
