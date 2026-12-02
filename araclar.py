@@ -23,7 +23,9 @@ def android_izinlerini_iste():
         from android.permissions import request_permissions, Permission
         request_permissions([
             Permission.READ_EXTERNAL_STORAGE,
-            Permission.WRITE_EXTERNAL_STORAGE
+            Permission.WRITE_EXTERNAL_STORAGE,
+            "android.permission.READ_MEDIA_IMAGES",
+            "android.permission.READ_MEDIA_VIDEO"
         ])
         from jnius import autoclass
         Build = autoclass("android.os.Build")
@@ -42,25 +44,32 @@ def android_izinlerini_iste():
         print("İzin uyarısı:", e)
 
 class DosyaSeciciPopup(Popup):
-    """Klasör veya tekil dosya (GIF/Video/Resim) seçmek için dokunmatik pencere."""
+    """Klasör veya tekil dosya seçmek için dokunmatik pencere."""
     def __init__(self, secim_modu="klasor", filtre=None, on_secim=None, **kwargs):
         super().__init__(**kwargs)
         self.title = "Klasör Seçin" if secim_modu == "klasor" else "Dosya Seçin"
-        self.size_hint = (0.95, 0.9)
+        self.size_hint = (0.96, 0.92)
         self.secim_modu = secim_modu
         self.on_secim = on_secim
 
-        ana = BoxLayout(orientation="vertical", spacing=8, padding=8)
+        ana = BoxLayout(orientation="vertical", spacing=6, padding=6)
         yol = BASLANGIC_DIZINI if os.path.exists(BASLANGIC_DIZINI) else os.getcwd()
 
-        self.fc = FileChooserListView(path=yol, dirselect=(secim_modu == "klasor"))
+        # Büyük/küçük harf duyarlılığını aşmak için özel filtre fonksiyonu
+        self.fc = FileChooserListView(
+            path=yol,
+            dirselect=(secim_modu == "klasor"),
+            show_hidden=False
+        )
         if filtre:
-            self.fc.filters = filtre
+            uzantilar = tuple(f.replace("*", "").lower() for f in filtre)
+            self.fc.filters = [lambda folder, filename: os.path.isdir(os.path.join(folder, filename)) or filename.lower().endswith(uzantilar)]
+
         ana.add_widget(self.fc)
 
-        alt = BoxLayout(size_hint_y=None, height="48dp", spacing=8)
+        alt = BoxLayout(size_hint_y=None, height="46dp", spacing=6)
         btn_iptal = Button(text="İptal", background_color=(0.7, 0.2, 0.2, 1))
-        btn_sec = Button(text="[OK] SEÇİMİ ONAYLA", background_color=(0.2, 0.65, 0.3, 1), bold=True)
+        btn_sec = Button(text="SEÇİMİ ONAYLA", background_color=(0.2, 0.65, 0.3, 1), bold=True)
 
         btn_iptal.bind(on_release=lambda *a: self.dismiss())
         btn_sec.bind(on_release=self._onayla)
@@ -126,28 +135,28 @@ class DokunmatikResimDamlalik(KivyImage):
             self.renk_callback(rgb)
 
 class RenkSeciciPopup(Popup):
-    """Damlalık + RGB Sürgü + HEX girişini tek pencerede sunan gelişmiş renk seçici."""
+    """Damlalık + RGB Sürgü + HEX girişini tek pencerede sunan renk seçici."""
     def __init__(self, on_renk_secildi=None, **kwargs):
         super().__init__(**kwargs)
-        self.title = "RENK SEÇİCİ (Sürgü / Damlalık / Kod)"
-        self.size_hint = (0.95, 0.92)
+        self.title = "Renk Seçici"
+        self.size_hint = (0.96, 0.94)
         self.on_renk_secildi = on_renk_secildi
         self.secilen_rgb = (255, 255, 255)
 
-        self.ana = BoxLayout(orientation="vertical", spacing=8, padding=10)
+        self.ana = BoxLayout(orientation="vertical", spacing=6, padding=8)
 
         self.onizleme_btn = Button(
-            text="RGB: (255, 255, 255) | HEX: #FFFFFF",
-            size_hint_y=None, height="55dp",
+            text="RGB: 255,255,255 | #FFFFFF",
+            size_hint_y=None, height="48dp",
             background_normal="", background_color=(1, 1, 1, 1),
             color=(0, 0, 0, 1), bold=True
         )
         self.ana.add_widget(self.onizleme_btn)
 
-        surgu_alani = GridLayout(cols=2, size_hint_y=None, height="125dp", spacing=6)
+        surgu_alani = GridLayout(cols=2, size_hint_y=None, height="115dp", spacing=4)
         self.sliders = {}
-        for ad, idx, renk in [("R (Kırmızı):", 0, (1, 0.3, 0.3, 1)), ("G (Yeşil):", 1, (0.3, 1, 0.4, 1)), ("B (Mavi):", 2, (0.3, 0.6, 1, 1))]:
-            lbl = Label(text=ad, size_hint_x=0.32, color=renk, bold=True)
+        for ad, idx, renk in [("Kırmızı (R):", 0, (1, 0.3, 0.3, 1)), ("Yeşil (G):", 1, (0.3, 1, 0.4, 1)), ("Mavi (B):", 2, (0.3, 0.6, 1, 1))]:
+            lbl = Label(text=ad, size_hint_x=0.35, color=renk, bold=True)
             sld = Slider(min=0, max=255, value=255, step=1)
             sld.bind(value=self._surguden_guncelle)
             self.sliders[idx] = sld
@@ -155,11 +164,11 @@ class RenkSeciciPopup(Popup):
             surgu_alani.add_widget(sld)
         self.ana.add_widget(surgu_alani)
 
-        orta_bar = BoxLayout(size_hint_y=None, height="44dp", spacing=6)
-        self.kod_input = TextInput(hint_text="HEX (#FF0080) veya 255,0,128", multiline=False)
-        btn_uygula = Button(text="Uygula", size_hint_x=0.30)
+        orta_bar = BoxLayout(size_hint_y=None, height="42dp", spacing=6)
+        self.kod_input = TextInput(hint_text="#FF0080 veya 255,0,128", multiline=False)
+        btn_uygula = Button(text="Uygula", size_hint_x=0.28)
         btn_uygula.bind(on_release=self._koddan_uygula)
-        btn_resim = Button(text="[DAMLALIK] Resimden Seç", size_hint_x=0.48, background_color=(0.2, 0.45, 0.8, 1))
+        btn_resim = Button(text="Resimden Seç", size_hint_x=0.42, background_color=(0.2, 0.45, 0.8, 1))
         btn_resim.bind(on_release=self._resim_ac)
         orta_bar.add_widget(self.kod_input)
         orta_bar.add_widget(btn_uygula)
@@ -167,12 +176,17 @@ class RenkSeciciPopup(Popup):
         self.ana.add_widget(orta_bar)
 
         self.resim_kutusu = BoxLayout()
-        self.resim_kutusu.add_widget(Label(text="Resimden nokta seçmek için yukarıdaki 'Resimden Seç' butonuna basın.", halign="center"))
+        bilgi_lbl = Label(
+            text="Resimden renk almak için 'Resimden Seç' butonuna dokunun.",
+            halign="center", valign="middle"
+        )
+        bilgi_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 20, None)))
+        self.resim_kutusu.add_widget(bilgi_lbl)
         self.ana.add_widget(self.resim_kutusu)
 
-        alt_bar = BoxLayout(size_hint_y=None, height="50dp", spacing=8)
+        alt_bar = BoxLayout(size_hint_y=None, height="48dp", spacing=6)
         btn_iptal = Button(text="İptal", background_color=(0.7, 0.2, 0.2, 1))
-        btn_onay = Button(text="[OK] BU RENGİ ONAYLA", background_color=(0.2, 0.65, 0.3, 1), bold=True)
+        btn_onay = Button(text="BU RENGİ ONAYLA", background_color=(0.2, 0.65, 0.3, 1), bold=True)
         btn_iptal.bind(on_release=lambda *a: self.dismiss())
         btn_onay.bind(on_release=self._onayla)
         alt_bar.add_widget(btn_iptal)
@@ -198,7 +212,7 @@ class RenkSeciciPopup(Popup):
         parlak = (r * 299 + g * 587 + b * 114) / 1000 > 128
         self.onizleme_btn.background_color = (r / 255.0, g / 255.0, b / 255.0, 1)
         self.onizleme_btn.color = (0, 0, 0, 1) if parlak else (1, 1, 1, 1)
-        self.onizleme_btn.text = f"RGB: ({r}, {g}, {b}) | HEX: {hex_k}"
+        self.onizleme_btn.text = f"RGB: {r},{g},{b} | {hex_k}"
 
     def _koddan_uygula(self, *args):
         metin = self.kod_input.text.replace("#", "").strip()
@@ -229,7 +243,9 @@ class RenkSeciciPopup(Popup):
             self.resim_kutusu.add_widget(damlalik)
         except Exception as e:
             self.resim_kutusu.clear_widgets()
-            self.resim_kutusu.add_widget(Label(text=f"Resim yüklenemedi: {e}"))
+            err = Label(text=f"Resim yüklenemedi: {e}", halign="center")
+            err.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 20, None)))
+            self.resim_kutusu.add_widget(err)
 
     def _onayla(self, *args):
         if self.on_renk_secildi:
