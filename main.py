@@ -12,7 +12,8 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 
 import motor
-from araclar import android_izinlerini_iste, DosyaSeciciPopup, RenkSeciciPopup
+from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup
+
 
 def sigan_etiket(metin, oran=0.45, hiza="left", kalin=False):
     """Ekran dışına taşmayan, otomatik alt satıra geçen etiket üretir."""
@@ -127,7 +128,8 @@ class AyarPopup(Popup):
 class MedyaStudyosuApp(App):
     def build(self):
         self.title = "Medya Stüdyosu"
-        Clock.schedule_once(lambda dt: android_izinlerini_iste(), 0.5)
+        Clock.schedule_once(lambda dt: android_izinlerini_iste(self.log), 0.5)
+        Clock.schedule_once(lambda dt: ekrani_acik_tut(True), 0.8)
 
         ana = BoxLayout(orientation="vertical", padding=8, spacing=6)
 

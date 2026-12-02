@@ -61,6 +61,28 @@ def android_izinlerini_iste(log_cb=print):
     except Exception as e:
         log_cb(f"İzin hatası: {e}")
 
+def ekrani_acik_tut(aktif=True):
+    """Uygulama açıkken telefon ekranının (arka ışığın) kapanmasını engeller."""
+    if platform != "android":
+        return
+    try:
+        from jnius import autoclass
+        from android.runnable import run_on_ui_thread
+
+        @run_on_ui_thread
+        def _uygula():
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            WindowManager_LayoutParams = autoclass("android.view.WindowManager$LayoutParams")
+            window = PythonActivity.mActivity.getWindow()
+            if aktif:
+                window.addFlags(WindowManager_LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else:
+                window.clearFlags(WindowManager_LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        _uygula()
+    except Exception as e:
+        print("Ekran açık tutma hatası:", e)
+
 class DosyaSeciciPopup(Popup):
     """Klasör veya tekil dosya seçmek için dokunmatik pencere."""
     def __init__(self, secim_modu="klasor", filtre=None, on_secim=None, **kwargs):
