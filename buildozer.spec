@@ -1,19 +1,18 @@
 [app]
-title = Spider Android
-package.name = spiderandroid
+title = Medya Studyosu
+package.name = medyastudyosu
 package.domain = org.sabrierkin
 
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json
 # Proje dizininde setup.py algılanması için şu satırın önündeki '#' işaretini kaldırın veya ekleyin:
 android.ignore_setup_py = True
-# (Büyük/küçük harf duyarlılığı veya alt klasör kaçırma riskini bitirir)
-source.include_patterns = anims/*, anims/**/*
-icon.filename = %(source.dir)s/spider.png
-version = 1.4.0
-requirements = python3,kivy==2.3.0,pyjnius,android
+icon.filename = %(source.dir)s/medyastudyo.png
+version = 1.0.0
+# Gerekli paketleri ekleyin (ffpyplayer video->png için yerleşik FFmpeg sağlar)
+requirements = python3,kivy==2.3.0,pyjnius,android,numpy,pillow,opencv,ffpyplayer
 
-orientation = portrait, landscape
+orientation = portrait
 fullscreen = 1
 android.archs = arm64-v8a
 android.allow_backup = True
