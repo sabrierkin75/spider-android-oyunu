@@ -350,14 +350,27 @@ class MedyaStudyosuApp(App):
     def menu_12_video(self):
         alanlar = [
             {"id": "video", "tip": "dosya", "etiket": "Video Seç:", "filtre": ["*.mp4", "*.avi", "*.mov", "*.mkv", "*.webm"]},
-            {"id": "adim", "tip": "metin", "etiket": "Kare Adımı:", "varsayilan": "1"},
+            {"id": "mod", "tip": "secim", "etiket": "Çıkarma Modu:", "secenekler": ["1-Tüm Kareleri Al", "2-Saniyede X Kare (FPS)", "3-Her N Karede 1 Al"]},
+            {"id": "deger", "tip": "metin", "etiket": "Değer (FPS / N):", "varsayilan": "10"},
+            {"id": "cikti", "tip": "metin", "etiket": "Klasör Adı:", "varsayilan": ""},
         ]
         def baslat(d):
-            if not d["video"]: return self.log("HATA: Video seçilmedi!")
+            if not d["video"]:
+                return self.log("HATA: Video seçilmedi!")
             ad, _ = os.path.splitext(os.path.basename(d["video"]))
-            cikis = os.path.join(os.path.dirname(d["video"]), f"{ad}_kareleri")
-            self.arka_planda_calistir(lambda: motor.videoyu_png_karelerine_ayir(d["video"], cikis, int(d["adim"] or 1), self.log))
-        AyarPopup("Video -> PNG", alanlar, baslat).open()
+            klasor_adi = d["cikti"] if d["cikti"] else f"{ad}_kareleri"
+            cikis = os.path.join(os.path.dirname(d["video"]), klasor_adi)
+
+            if d["mod"].startswith("1"):
+                secilen_mod = "tum"
+            elif d["mod"].startswith("2"):
+                secilen_mod = "fps"
+            else:
+                secilen_mod = "adim"
+
+            val = float(d["deger"] or 1)
+            self.arka_planda_calistir(lambda: motor.videoyu_png_karelerine_ayir(d["video"], cikis, secilen_mod, val, self.log))
+        AyarPopup("Video -> PNG Kareleri", alanlar, baslat).open()
 
 if __name__ == "__main__":
     MedyaStudyosuApp().run()

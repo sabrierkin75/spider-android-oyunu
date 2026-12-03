@@ -303,13 +303,37 @@ def tuval_boyutunu_genislet_gelismis(hedef_dizin, cikis_klasoru, mod="kenar", mi
         cv2.imwrite(os.path.join(cikis_klasoru, f"{ad}{hedef_uz}"), genis)
         log_cb(f" — Kanvas Hazır: {dosya}")
 
-def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, atlama_adimi=1, log_cb=print):
-    """APK içinde FFPyPlayer (dahili FFmpeg) ile videoyu PNG karelerine ayırır."""
+def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, log_cb=print):
+    """APK içinde FFPyPlayer ile videoyu seçilen moda göre PNG karelerine ayırır."""
     os.makedirs(cikis_klasoru, exist_ok=True)
     try:
         from ffpyplayer.player import MediaPlayer
         import time
+
         player = MediaPlayer(video_yolu, ff_opts={'paused': False, 'sync': 'video', 'an': True})
+        
+        # Videonun gerçek FPS bilgisini almaya çalış
+        video_fps = 30.0
+        baslangic_t = time.time()
+        while time.time() - baslangic_t < 1.5:
+            meta = player.get_metadata()
+            if meta and meta.get('frame_rate'):
+                num, den = meta['frame_rate']
+                if den and den > 0 and num > 0:
+                    video_fps = float(num) / float(den)
+                    break
+            time.sleep(0.05)
+
+        if mod == "tum":
+            atlama_adimi = 1
+        elif mod == "fps":
+            hedef_fps = max(0.5, float(deger))
+            atlama_adimi = max(1, int(round(video_fps / hedef_fps)))
+        else:  # mod == "adim"
+            atlama_adimi = max(1, int(deger))
+
+        log_cb(f"Video FPS: {video_fps:.1f} | Her {atlama_adimi} karede 1 PNG alınacak...")
+
         okunan = 0
         kaydedilen = 0
         while True:
@@ -328,9 +352,10 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, atlama_adimi=1, log_c
                 cv2.imwrite(os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png"), bgr_img)
                 kaydedilen += 1
                 if kaydedilen % 20 == 0:
-                    log_cb(f" — {kaydedilen} kare kaydedildi...")
+                    log_cb(f"{kaydedilen} kare kaydedildi...")
             okunan += 1
+
         player.close_player()
-        log_cb(f" — Toplam {kaydedilen} PNG karesi çıkarıldı.")
+        log_cb(f"TAMAMLANDI! Toplam {kaydedilen} PNG karesi çıkarıldı.")
     except Exception as e:
-        log_cb(f" — Video hatası: {e}")
+        log_cb(f"Video hatası: {e}")
