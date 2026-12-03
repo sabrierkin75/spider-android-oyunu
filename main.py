@@ -350,8 +350,13 @@ class MedyaStudyosuApp(App):
     def menu_12_video(self):
         alanlar = [
             {"id": "video", "tip": "dosya", "etiket": "Video Seç:", "filtre": ["*.mp4", "*.avi", "*.mov", "*.mkv", "*.webm"]},
-            {"id": "mod", "tip": "secim", "etiket": "Çıkarma Modu:", "secenekler": ["1-Tüm Kareleri Al", "2-Saniyede X Kare (FPS)", "3-Her N Karede 1 Al"]},
-            {"id": "deger", "tip": "metin", "etiket": "Değer (FPS / N):", "varsayilan": "10"},
+            {"id": "mod", "tip": "secim", "etiket": "Çıkarma Modu:", "secenekler": [
+                "1-Tüm Kareleri Al",
+                "2-Saniyede X Kare (FPS)",
+                "3-Her X Saniyede 1 Al",
+                "4-Her N Karede 1 Al"
+            ]},
+            {"id": "deger", "tip": "metin", "etiket": "Değer (X / N):", "varsayilan": "2"},
             {"id": "cikti", "tip": "metin", "etiket": "Klasör Adı:", "varsayilan": ""},
         ]
         def baslat(d):
@@ -365,6 +370,8 @@ class MedyaStudyosuApp(App):
                 secilen_mod = "tum"
             elif d["mod"].startswith("2"):
                 secilen_mod = "fps"
+            elif d["mod"].startswith("3"):
+                secilen_mod = "saniye"
             else:
                 secilen_mod = "adim"
 

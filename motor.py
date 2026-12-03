@@ -327,8 +327,11 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
         if mod == "tum":
             atlama_adimi = 1
         elif mod == "fps":
-            hedef_fps = max(0.5, float(deger))
+            hedef_fps = max(0.1, float(deger))
             atlama_adimi = max(1, int(round(video_fps / hedef_fps)))
+        elif mod == "saniye":
+            saniye_araligi = max(0.1, float(deger))
+            atlama_adimi = max(1, int(round(video_fps * saniye_araligi)))
         else:  # mod == "adim"
             atlama_adimi = max(1, int(deger))
 
