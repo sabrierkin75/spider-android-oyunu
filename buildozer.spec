@@ -24,6 +24,7 @@ android.ndk_api = 21
 # Gradle'ın modern AndroidX kütüphanelerini yükleyebilmesi için bu değeri kesinlikle 1 yapın
 android.enable_androidx = 1
 # Başındaki # işaretini kaldırın ve sürümü sabitleyin:
+android.skip_update = True
 android.build_tools = 34.0.0
 android.sdk_buildtools_source = cmdline-tools
 android.accept_sdk_license = True
