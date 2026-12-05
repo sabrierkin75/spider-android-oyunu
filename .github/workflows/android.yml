@@ -28,17 +28,27 @@ jobs:
       run: |
         pip install --user --upgrade buildozer cython setuptools
 
+    - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
+      run: |
+        mkdir -p ~/.android && touch ~/.android/repositories.cfg
+        mkdir -p ~/.buildozer/android/platform/android-sdk/cmdline-tools
+        
+        # Android Command-line Tools indir ve kur
+        wget -q https://google.com -O cmdtools.zip
+        unzip -q cmdtools.zip -d ~/.buildozer/android/platform/android-sdk/cmdline-tools
+        mv ~/.buildozer/android/platform/android-sdk/cmdline-tools/cmdline-tools ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest
+        rm cmdtools.zip
+
+        # Lisansları kabul et ve kararlı build-tools (34.0.0) ile platformu kur
+        SDKMGR=~/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin/sdkmanager
+        yes | $SDKMGR --licenses
+        $SDKMGR "platform-tools" "platforms;android-33" "build-tools;34.0.0"
+
     - name: APK Derleme (Sıfırdan Saf Çıktı)
       run: |
         rm -rf .buildozer/
         rm -rf bin/
         
-        # --- GÜNCELLENEN ALAN: GRADLE VE ANDROID LİSANS İZOLASYONU ---
-        # Android SDK lisanslarını otomatik olarak kabul etmeye zorlar
-        mkdir -p ~/.android && touch ~/.android/repositories.cfg
-        yes | sdkmanager --licenses || true
-        
-        # Buildozer'ın dışarıdaki Gradle yerine kendi izole Gradle motorunu sıfırdan kurmasını sağlar
         export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2048m"
         ~/.local/bin/buildozer -v android debug
 
@@ -47,4 +57,4 @@ jobs:
       with:
         name: Spider-Android-Kumandalı-Demolu-yedekli_armeabi-v7a
         path: bin/*.apk
-
+        
