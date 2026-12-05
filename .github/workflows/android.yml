@@ -52,7 +52,7 @@ jobs:
         export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2048m"
         ~/.local/bin/buildozer -v android debug
 
-    - name: Üretilen APK Dosyasını artifact Olarak Yükle
+    - name: Üretilen APK Dosyasını karşıya Yükle
       uses: actions/upload-artifact@v4
       with:
         name: Spider-Android-Kumandalı-Demolu-yedekli_armeabi-v7a
