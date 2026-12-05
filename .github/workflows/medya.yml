@@ -25,22 +25,30 @@ jobs:
           autoconf libtool pkg-config python3-pip python3-setuptools python3-dev \
           cmake lld
 
-    - name: Buildozer Kurulumu
+    - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
       run: |
-        pip install --user --upgrade buildozer "cython<3.0" setuptools
-
+        mkdir -p ~/.android && touch ~/.android/repositories.cfg
+        mkdir -p ~/.buildozer/android/platform
+        
+        # Sistemdeki hazır Android SDK yolunu bul ve kopyala
+        SDK_SRC="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+        cp -r "$SDK_SRC" ~/.buildozer/android/platform/android-sdk
+        
+        # Buildozer'ın aradığı eski 'tools' yolunu yeni 'cmdline-tools/latest' yoluna bağla
+        rm -rf ~/.buildozer/android/platform/android-sdk/tools
+        ln -s ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest ~/.buildozer/android/platform/android-sdk/tools
+        
+        # Çakışma olmaması için mevcut build-tools sürümlerini temizle ve 34.0.0 kur
+        rm -rf ~/.buildozer/android/platform/android-sdk/build-tools/*
+        SDKMGR=~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager
+        yes | $SDKMGR --licenses
+        $SDKMGR "platform-tools" "platforms;android-33" "build-tools;34.0.0"
 
     - name: APK Derleme (Sıfırdan Saf Çıktı)
       run: |
         rm -rf .buildozer/
         rm -rf bin/
         
-        # --- GÜNCELLENEN ALAN: GRADLE VE ANDROID LİSANS İZOLASYONU ---
-        # Android SDK lisanslarını otomatik olarak kabul etmeye zorlar
-        mkdir -p ~/.android && touch ~/.android/repositories.cfg
-        yes | sdkmanager --licenses || true
-        
-        # Buildozer'ın dışarıdaki Gradle yerine kendi izole Gradle motorunu sıfırdan kurmasını sağlar
         export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2048m"
         ~/.local/bin/buildozer -v android debug
 
