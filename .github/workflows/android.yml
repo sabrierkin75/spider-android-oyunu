@@ -31,18 +31,17 @@ jobs:
     - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
       run: |
         mkdir -p ~/.android && touch ~/.android/repositories.cfg
-        mkdir -p ~/.buildozer/android/platform/android-sdk/cmdline-tools
+        mkdir -p ~/.buildozer/android/platform
         
-        # Android Command-line Tools indir ve kur
-        wget -q https://google.com -O cmdtools.zip
-        unzip -q cmdtools.zip -d ~/.buildozer/android/platform/android-sdk/cmdline-tools
-        mv ~/.buildozer/android/platform/android-sdk/cmdline-tools/cmdline-tools ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest
-        rm cmdtools.zip
-
-        # Lisansları kabul et ve kararlı build-tools (34.0.0) ile platformu kur
+        # Sanal makinede hazır kurulu olan Android SDK'yı Buildozer dizinine kopyala
+        cp -r $ANDROID_HOME ~/.buildozer/android/platform/android-sdk
+        
+        # Çakışma olmaması için mevcut build-tools sürümlerini temizle ve 34.0.0 kur
+        rm -rf ~/.buildozer/android/platform/android-sdk/build-tools/*
         SDKMGR=~/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin/sdkmanager
         yes | $SDKMGR --licenses
         $SDKMGR "platform-tools" "platforms;android-33" "build-tools;34.0.0"
+
 
     - name: APK Derleme (Sıfırdan Saf Çıktı)
       run: |
