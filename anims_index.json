@@ -809,7 +809,8 @@
             "4.png"
         ],
         "SHUTTLE": [
-            "0.png"
+            "0.png",
+            "1.png"
         ],
         "SHUTTLE2": [
             "0.png"
@@ -917,10 +918,20 @@
             "3.png"
         ],
         "USSDISCOVERY": [
-            "0.png"
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png"
         ],
         "USSVOYAGER": [
-            "0.png"
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png"
         ],
         "VENUS": [
             "0.png",
