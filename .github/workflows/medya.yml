@@ -26,7 +26,7 @@ jobs:
 
     - name: Buildozer Kurulumu
       run: |
-        pip install --user --upgrade buildozer cython setuptools
+        python3 -m pip install --upgrade pip buildozer cython setuptools
 
     - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
       run: |
@@ -53,9 +53,9 @@ jobs:
         rm -rf bin/
         
         export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2048m"
-        ~/.local/bin/buildozer -v android debug
+        python3 -m buildozer -v android debug
 
-    - name: Üretilen APK Dosyasını artifact Olarak Yükle
+    - name: Üretilen APK Dosyasını Artifact Olarak Yükle
       uses: actions/upload-artifact@v4
       with:
         name: Medya-Studyosu_arm64-v8a
