@@ -22,8 +22,11 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y git zip unzip zlib1g-dev \
           libssl-dev libffi-dev libsqlite3-dev build-essential \
-          autoconf libtool pkg-config python3-pip python3-setuptools python3-dev \
-          cmake lld
+          autoconf libtool pkg-config python3-pip python3-setuptools python3-dev
+
+    - name: Buildozer Kurulumu
+      run: |
+        pip install --user --upgrade buildozer cython setuptools
 
     - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
       run: |
@@ -44,7 +47,7 @@ jobs:
         yes | $SDKMGR --licenses
         $SDKMGR "platform-tools" "platforms;android-33" "build-tools;34.0.0"
 
-    - name: APK Derleme (Sıfırdan Saf Çıktı)
+    - name: APK Derleme
       run: |
         rm -rf .buildozer/
         rm -rf bin/
