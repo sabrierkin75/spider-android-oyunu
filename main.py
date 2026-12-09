@@ -2,6 +2,7 @@ import os
 import threading
 from kivy.app import App
 from kivy.clock import Clock
+from kivy.graphics import Color, RoundedRectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.scrollview import ScrollView
@@ -12,8 +13,7 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 
 import motor
-from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup
-
+from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup
 
 def sigan_etiket(metin, oran=0.45, hiza="left", kalin=False):
     """Ekran dışına taşmayan, otomatik alt satıra geçen etiket üretir."""
@@ -36,12 +36,28 @@ class AyarPopup(Popup):
         form = GridLayout(cols=1, spacing=8, size_hint_y=None)
         form.bind(minimum_height=form.setter("height"))
 
-        for alan in alanlar:
+        varsayilan_renkler = [
+            (0.16, 0.20, 0.27, 0.95),
+            (0.22, 0.19, 0.28, 0.95),
+            (0.15, 0.24, 0.23, 0.95),
+            (0.25, 0.21, 0.17, 0.95),
+        ]
+
+        for idx, alan in enumerate(alanlar):
             anahtar = alan["id"]
             tip = alan["tip"]
             etiket = alan["etiket"]
 
-            satir = BoxLayout(size_hint_y=None, height="46dp", spacing=6)
+            satir = BoxLayout(size_hint_y=None, height="48dp", spacing=6, padding=[6, 4])
+            renk = alan.get("renk_tonu", varsayilan_renkler[idx % len(varsayilan_renkler)])
+            with satir.canvas.before:
+                Color(*renk)
+                satir.bg_rect = RoundedRectangle(pos=satir.pos, size=satir.size, radius=[8])
+            satir.bind(
+                pos=lambda inst, val: setattr(inst.bg_rect, "pos", val),
+                size=lambda inst, val: setattr(inst.bg_rect, "size", val)
+            )
+
             satir.add_widget(sigan_etiket(etiket, oran=0.44))
 
             if tip == "metin":
@@ -157,12 +173,22 @@ class MedyaStudyosuApp(App):
             (" • 10. Kanvas (Tuval) Genişlet", self.menu_10_kanvas),
             (" • 11. Renk Seçici & RGB Sürgü", self.menu_11_renk),
             (" • 12. Video -> PNG Karelerine Ayır", self.menu_12_video),
+            (" • 13. Bölgesel Esnetme / Yüzgeç Animatörü", self.menu_13_bolgesel_anim),
+
         ]
 
-        for yazi, fonksiyon in menuler:
+        buton_renkleri = [
+            (0.18, 0.28, 0.38, 1),
+            (0.24, 0.22, 0.36, 1),
+            (0.17, 0.31, 0.27, 1),
+            (0.32, 0.24, 0.18, 1),
+        ]
+
+        for idx, (yazi, fonksiyon) in enumerate(menuler):
             btn = Button(
                 text=yazi, size_hint_y=None, height="42dp",
-                background_color=(0.18, 0.22, 0.28, 1), halign="left", valign="middle"
+                background_color=buton_renkleri[idx % len(buton_renkleri)],
+                halign="left", valign="middle"
             )
             btn.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 24, None)))
             btn.bind(on_release=lambda *a, fn=fonksiyon: fn())
@@ -378,6 +404,70 @@ class MedyaStudyosuApp(App):
             val = float(d["deger"] or 1)
             self.arka_planda_calistir(lambda: motor.videoyu_png_karelerine_ayir(d["video"], cikis, secilen_mod, val, self.log))
         AyarPopup("Video -> PNG Kareleri", alanlar, baslat).open()
+
+    def menu_13_bolgesel_anim(self):
+        DosyaSeciciPopup(
+            secim_modu="dosya",
+            filtre=["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"],
+            on_secim=self._menu_13_bolge_sec
+        ).open()
+
+    def _menu_13_bolge_sec(self, resim_yolu):
+        CokluBolgeSeciciPopup(
+            resim_yolu,
+            on_tamam=lambda bolgeler: self._menu_13_ayar_ac(resim_yolu, bolgeler)
+        ).open()
+
+    def _menu_13_ayar_ac(self, resim_yolu, bolgeler):
+        bolge_satir_renkleri = [
+            (0.12, 0.32, 0.20, 0.95),  # #1 Bölge: Koyu Yeşil (Çerçeve: Yeşil)
+            (0.12, 0.25, 0.38, 0.95),  # #2 Bölge: Koyu Mavi (Çerçeve: Mavi)
+            (0.35, 0.31, 0.12, 0.95),  # #3 Bölge: Koyu Sarı-Altın (Çerçeve: Sarı)
+            (0.36, 0.14, 0.25, 0.95),  # #4 Bölge: Koyu Pembe (Çerçeve: Pembe)
+            (0.29, 0.15, 0.36, 0.95),  # #5 Bölge: Koyu Mor (Çerçeve: Mor)
+        ]
+
+        alanlar = [
+            {"id": "kare_sayisi", "tip": "metin", "etiket": "Toplam Kare:", "varsayilan": "8"},
+            {"id": "cikti", "tip": "metin", "etiket": "Klasör Adı:", "varsayilan": ""},
+        ]
+        for idx, rect in enumerate(bolgeler, 1):
+            ton = bolge_satir_renkleri[(idx - 1) % len(bolge_satir_renkleri)]
+            alanlar.extend([
+                {"id": f"tip_{idx}", "tip": "secim", "etiket": f"#{idx} Hareket:", "secenekler": ["3-Kombine Yüzme", "1-Salınım/Dalga", "2-Uzama/Kısalma"], "renk_tonu": ton},
+                {"id": f"kok_{idx}", "tip": "secim", "etiket": f"#{idx} Sabit Kök:", "secenekler": ["1-Sol Sabit", "2-Sağ Sabit", "3-Üst Sabit", "4-Alt Sabit"], "renk_tonu": ton},
+                {"id": f"genlik_{idx}", "tip": "metin", "etiket": f"#{idx} Esneme (px):", "varsayilan": "20", "renk_tonu": ton},
+                {"id": f"dalga_{idx}", "tip": "secim", "etiket": f"#{idx} Kıvrım:", "secenekler": ["1-Hafif Kıvrım", "0-Düz Salınım", "2-S-Dalga"], "renk_tonu": ton},
+            ])
+            if idx > 1:
+                alanlar.append(
+                    {"id": f"zit_{idx}", "tip": "secim", "etiket": f"#{idx} Yön Fazı:", "secenekler": ["Aynı Yön", "Ters (Zıt) Yön"], "renk_tonu": ton}
+                )
+
+        def baslat(d):
+            import math
+            kok_map = {"1": "sol", "2": "sag", "3": "ust", "4": "alt"}
+            bolge_ayarlari = []
+            for idx, rect in enumerate(bolgeler, 1):
+                bolge_ayarlari.append({
+                    "rect": rect,
+                    "hareket_tipi": d[f"tip_{idx}"][0],
+                    "kok_yonu": kok_map.get(d[f"kok_{idx}"][0], "sol"),
+                    "genlik_px": int(d[f"genlik_{idx}"] or 20),
+                    "dalga_sayisi": float(d[f"dalga_{idx}"][0]),
+                    "faz_farki": math.pi if (idx > 1 and d.get(f"zit_{idx}", "").startswith("Ters")) else 0.0
+                })
+
+            ad, _ = os.path.splitext(os.path.basename(resim_yolu))
+            klasor_adi = d["cikti"] if d["cikti"] else f"{ad}_coklu_anim"
+            cikis = os.path.join(os.path.dirname(resim_yolu), klasor_adi)
+            kare_sayisi = int(d["kare_sayisi"] or 8)
+
+            self.arka_planda_calistir(
+                lambda: motor.coklu_bolgesel_animasyon_uret(resim_yolu, cikis, bolge_ayarlari, kare_sayisi, self.log)
+            )
+
+        AyarPopup(f"Bölge Ayarları ({len(bolgeler)} Bölge)", alanlar, baslat).open()
 
 if __name__ == "__main__":
     MedyaStudyosuApp().run()

@@ -1,6 +1,7 @@
 import re
 import os
 import cv2
+import math
 import numpy as np
 from PIL import Image
 
@@ -362,3 +363,120 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
         log_cb(f"TAMAMLANDI! Toplam {kaydedilen} PNG karesi çıkarıldı.")
     except Exception as e:
         log_cb(f"Video hatası: {e}")
+
+def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kare_sayisi=8, log_cb=print):
+    """Birden fazla bölgeyi kök sınırında yırtılma olmadan pürüzsüz bükerek animasyon üretir."""
+    os.makedirs(cikis_klasoru, exist_ok=True)
+    img = cv2.imread(resim_yolu, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        log_cb(" — Resim okunamadı!")
+        return 0
+
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+    elif img.ndim == 3 and img.shape[2] == 3:
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+
+    h, w = img.shape[:2]
+    grid_y, grid_x = np.indices((h, w), dtype=np.float32)
+
+    hazir_bolgeler = []
+    for ayar in bolge_ayarlari:
+        bx, by, bw, bh = ayar["rect"]
+        bx = max(0, min(w - 1, bx))
+        by = max(0, min(h - 1, by))
+        bw = min(w - bx, bw)
+        bh = min(h - by, bh)
+        if bw <= 1 or bh <= 1:
+            continue
+
+        agirlik = np.zeros((h, w), dtype=np.float32)
+        t_harita = np.zeros((h, w), dtype=np.float32)
+        roi_y, roi_x = np.indices((bh, bw), dtype=np.float32)
+        kok = ayar["kok_yonu"]
+
+        if kok == "sol":
+            t = roi_x / float(bw - 1)
+        elif kok == "sag":
+            t = 1.0 - (roi_x / float(bw - 1))
+        elif kok == "ust":
+            t = roi_y / float(bh - 1)
+        else:  # "alt"
+            t = 1.0 - (roi_y / float(bh - 1))
+
+        ramp = np.maximum(0.0, np.sin((np.pi / 2.0) * t)) ** 2.2
+        kenar_x = (np.maximum(0.0, np.sin(np.pi * (roi_x / float(bw - 1)))) ** 0.7) if kok in ("ust", "alt") else 1.0
+        kenar_y = (np.maximum(0.0, np.sin(np.pi * (roi_y / float(bh - 1)))) ** 0.7) if kok in ("sol", "sag") else 1.0
+
+        agirlik[by:by+bh, bx:bx+bw] = ramp * kenar_x * kenar_y
+        agirlik = cv2.GaussianBlur(agirlik, (31, 31), 0)
+        t_harita[by:by+bh, bx:bx+bw] = t
+
+        hazir_bolgeler.append({
+            "agirlik": agirlik,
+            "t_harita": t_harita,
+            "hareket_tipi": ayar["hareket_tipi"],
+            "kok_yonu": kok,
+            "genlik_px": ayar["genlik_px"],
+            "faz_farki": ayar.get("faz_farki", 0.0),
+            "dalga_sayisi": ayar.get("dalga_sayisi", 1.0)
+        })
+
+    dosya_adi, _ = os.path.splitext(os.path.basename(resim_yolu))
+
+    for i in range(kare_sayisi):
+        temel_faz = (2.0 * math.pi * i) / kare_sayisi
+        map_x = grid_x.copy()
+        map_y = grid_y.copy()
+
+        for b in hazir_bolgeler:
+            faz = temel_faz + b["faz_farki"] - (b["t_harita"] * b["dalga_sayisi"] * math.pi)
+            sinyal = np.sin(faz)
+            agirlik = b["agirlik"]
+            kok = b["kok_yonu"]
+            genlik = b["genlik_px"]
+            h_tipi = b["hareket_tipi"]
+
+            if h_tipi == "1":
+                if kok in ("sol", "sag"):
+                    map_y -= agirlik * (sinyal * genlik)
+                else:
+                    map_x -= agirlik * (sinyal * genlik)
+            elif h_tipi == "2":
+                guvenli_uzama = min(genlik, 15.0)
+                if kok == "sol":
+                    map_x -= agirlik * (sinyal * guvenli_uzama)
+                elif kok == "sag":
+                    map_x += agirlik * (sinyal * guvenli_uzama)
+                elif kok == "ust":
+                    map_y -= agirlik * (sinyal * guvenli_uzama)
+                else:
+                    map_y += agirlik * (sinyal * guvenli_uzama)
+            elif h_tipi == "3":
+                sinyal2 = np.cos(faz)
+                uzama_genlik = min(genlik * 0.18, 8.0)
+                if kok == "sol":
+                    map_y -= agirlik * (sinyal * genlik)
+                    map_x -= agirlik * (sinyal2 * uzama_genlik)
+                elif kok == "sag":
+                    map_y -= agirlik * (sinyal * genlik)
+                    map_x += agirlik * (sinyal2 * uzama_genlik)
+                elif kok == "ust":
+                    map_x -= agirlik * (sinyal * genlik)
+                    map_y -= agirlik * (sinyal2 * uzama_genlik)
+                else:
+                    map_x -= agirlik * (sinyal * genlik)
+                    map_y += agirlik * (sinyal2 * uzama_genlik)
+
+        yeni_kare = cv2.remap(
+            img, map_x, map_y,
+            interpolation=cv2.INTER_CUBIC,
+            borderMode=cv2.BORDER_REPLICATE
+        )
+
+        cikis_yolu = os.path.join(cikis_klasoru, f"{dosya_adi}_anim_{i}.png")
+        cv2.imwrite(cikis_yolu, yeni_kare)
+        log_cb(f" — Kare üretildi ({i+1}/{kare_sayisi}): {os.path.basename(cikis_yolu)}")
+
+    log_cb(f"TAMAMLANDI! Toplam {kare_sayisi} kare üretildi.")
+    return kare_sayisi
