@@ -1,7 +1,10 @@
 import os
 from PIL import Image as PILImage
 from kivy.utils import platform
+from kivy.clock import Clock
+from kivy.graphics import PushMatrix, PopMatrix, Rotate
 from kivy.graphics.texture import Texture
+from kivy.uix.widget import Widget
 from kivy.uix.popup import Popup
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
@@ -559,3 +562,367 @@ class CokluBolgeSeciciPopup(Popup):
         self.dismiss()
         if self.on_tamam:
             self.on_tamam(secilenler)
+
+class HizalamaTuvali(Widget):
+    """Sanal ızgara, merkez artısı, hayalet katman ve döndürme/kaydırma destekli hizalama tuvali."""
+    def __init__(self, bilgi_cb=None, **kwargs):
+        super().__init__(**kwargs)
+        self.bilgi_cb = bilgi_cb
+        self.aktif_tex = None
+        self.hayalet_tex = None
+        self.resim_w = 100
+        self.resim_h = 100
+        self.dx = 0
+        self.dy = 0
+        self.aci = 0.0  # Derece (+: Sola/Saat yönü tersi, -: Sağa/Saat yönü)
+        self.izgara_bolum = 8
+        self.hayalet_opaklik = 0.35
+        self._dokunma_baslangic = None
+        self._baslangic_offset = (0, 0)
+        self.bind(pos=self._ciz, size=self._ciz)
+
+    def kare_yukle(self, aktif_pil, hayalet_pil=None):
+        self.dx = 0
+        self.dy = 0
+        self.aci = 0.0
+        aktif_rgba = aktif_pil.convert("RGBA")
+        self.resim_w, self.resim_h = aktif_rgba.size
+
+        tex = Texture.create(size=(self.resim_w, self.resim_h), colorfmt="rgba")
+        tex.blit_buffer(aktif_rgba.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
+        tex.flip_vertical()
+        self.aktif_tex = tex
+
+        if hayalet_pil is not None:
+            h_rgba = hayalet_pil.convert("RGBA")
+            htex = Texture.create(size=h_rgba.size, colorfmt="rgba")
+            htex.blit_buffer(h_rgba.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
+            htex.flip_vertical()
+            self.hayalet_tex = htex
+        else:
+            self.hayalet_tex = None
+
+        self._ciz()
+
+    def _tuval_olcegi(self):
+        if self.width <= 0 or self.height <= 0 or self.resim_w <= 0 or self.resim_h <= 0:
+            return 1.0, 0, 0, 100, 100
+        oran = min(self.width / float(self.resim_w), self.height / float(self.resim_h))
+        gw = self.resim_w * oran
+        gh = self.resim_h * oran
+        gx = self.x + (self.width - gw) / 2.0
+        gy = self.y + (self.height - gh) / 2.0
+        return oran, gx, gy, gw, gh
+
+    def ince_kaydir(self, adim_x, adim_y):
+        self.dx += adim_x
+        self.dy += adim_y
+        self._ciz()
+
+    def aci_degistir(self, delta_aci, mutlak=False):
+        if mutlak:
+            self.aci = round(float(delta_aci), 1)
+        else:
+            self.aci = round(max(-45.0, min(45.0, self.aci + delta_aci)), 1)
+        self._ciz()
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            self._dokunma_baslangic = touch.pos
+            self._baslangic_offset = (self.dx, self.dy)
+            return True
+        return super().on_touch_down(touch)
+
+    def on_touch_move(self, touch):
+        if self._dokunma_baslangic is not None:
+            oran, _, _, _, _ = self._tuval_olcegi()
+            fark_x = (touch.pos[0] - self._dokunma_baslangic[0]) / max(0.01, oran)
+            fark_y = -(touch.pos[1] - self._dokunma_baslangic[1]) / max(0.01, oran)
+            self.dx = int(round(self._baslangic_offset[0] + fark_x))
+            self.dy = int(round(self._baslangic_offset[1] + fark_y))
+            self._ciz()
+            return True
+        return super().on_touch_move(touch)
+
+    def on_touch_up(self, touch):
+        if self._dokunma_baslangic is not None:
+            self._dokunma_baslangic = None
+            return True
+        return super().on_touch_up(touch)
+
+    def _ciz(self, *args):
+        self.canvas.clear()
+        oran, gx, gy, gw, gh = self._tuval_olcegi()
+
+        with self.canvas:
+            # 1. Koyu Tuval Arka Planı
+            Color(0.11, 0.11, 0.13, 1.0)
+            Rectangle(pos=(gx, gy), size=(gw, gh))
+
+            # 2. Hayalet Önceki Kare (Referans Gölge)
+            if self.hayalet_tex and self.hayalet_opaklik > 0.01:
+                Color(0.4, 0.85, 1.0, self.hayalet_opaklik)
+                Rectangle(pos=(gx, gy), size=(gw, gh), texture=self.hayalet_tex)
+
+            # 3. Aktif Kaydırılan ve Döndürülen Kare
+            if self.aktif_tex:
+                ekran_dx = self.dx * oran
+                ekran_dy = -self.dy * oran
+                rx = gx + ekran_dx
+                ry = gy + ekran_dy
+                PushMatrix()
+                Rotate(angle=self.aci, origin=(rx + gw / 2.0, ry + gh / 2.0), axis=(0, 0, 1))
+                Color(1.0, 1.0, 1.0, 1.0)
+                Rectangle(pos=(rx, ry), size=(gw, gh), texture=self.aktif_tex)
+                PopMatrix()
+
+            # 4. Sanal Izgara (Dinamik Bölümlü Referans Çizgileri)
+            if self.izgara_bolum > 1:
+                Color(1.0, 1.0, 1.0, 0.20)
+                adim_x = gw / float(self.izgara_bolum)
+                adim_y = gh / float(self.izgara_bolum)
+                for i in range(1, self.izgara_bolum):
+                    Line(points=[gx + i * adim_x, gy, gx + i * adim_x, gy + gh], width=1)
+                    Line(points=[gx, gy + i * adim_y, gx + gw, gy + i * adim_y], width=1)
+
+            # 5. Merkez Artısı ve Dış Çerçeve
+            cx = gx + gw / 2.0
+            cy = gy + gh / 2.0
+            Color(1.0, 0.25, 0.25, 0.85)
+            Line(points=[cx, gy, cx, gy + gh], width=1.4)
+            Line(points=[gx, cy, gx + gw, cy], width=1.4)
+            Color(0.2, 0.9, 0.4, 0.9)
+            Line(rectangle=(gx, gy, gw, gh), width=1.5)
+
+        if self.bilgi_cb:
+            self.bilgi_cb(self.dx, self.dy, self.aci)
+
+
+class ManuelHizalamaPopup(Popup):
+    """Klasördeki kareleri tek tek sanal ızgara, döndürme, hayalet katman ve canlı önizleme ile hizalayan pencere."""
+    def __init__(self, kaynak_klasor, log_cb=print, **kwargs):
+        super().__init__(**kwargs)
+        self.title = "Manuel Kare Hizalayıcı & Döndürücü"
+        self.size_hint = (0.98, 0.96)
+        self.kaynak_klasor = kaynak_klasor
+        self.cikis_klasor = f"{kaynak_klasor}_hizali"
+        self.log_cb = log_cb
+
+        import re
+        uzantilar = ('.png', '.jpg', '.jpeg', '.webp', '.bmp')
+        dosyalar = [f for f in os.listdir(kaynak_klasor) if f.lower().endswith(uzantilar)]
+        dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', m)])
+        self.dosyalar = dosyalar
+        self.indeks = 0
+        self.kaydedilen_yollar = []
+        self._oynatma_ev = None
+        self._oynatma_idx = 0
+        self._yedek_durum = None
+
+        ana = BoxLayout(orientation="vertical", spacing=4, padding=6)
+
+        # Üst Bilgi Etiketi
+        self.ust_lbl = Label(
+            text="", size_hint_y=None, height="30dp", font_size="12.5sp", bold=True, halign="center"
+        )
+        self.ust_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 10, None)))
+        ana.add_widget(self.ust_lbl)
+
+        # Üst Görünüm Ayarları (Izgara Sıklığı + Hayalet Opaklığı)
+        ayar_bar = BoxLayout(size_hint_y=None, height="34dp", spacing=6)
+        self.izgara_secenekleri = [4, 8, 12, 16, 0]
+        self.izgara_idx = 1
+        self.btn_izgara = Button(text="Izgara: 8x8", size_hint_x=0.38, font_size="12sp", background_color=(0.2, 0.35, 0.45, 1))
+        self.btn_izgara.bind(on_release=self._izgara_degistir)
+
+        hayalet_lbl = Label(text="Gölge:", size_hint_x=0.20, font_size="12sp")
+        self.hayalet_sld = Slider(min=0.0, max=0.85, value=0.35, step=0.05, size_hint_x=0.42)
+        self.hayalet_sld.bind(value=self._hayalet_opaklik_degistir)
+
+        ayar_bar.add_widget(self.btn_izgara)
+        ayar_bar.add_widget(hayalet_lbl)
+        ayar_bar.add_widget(self.hayalet_sld)
+        ana.add_widget(ayar_bar)
+
+        # Ana Hizalama Tuvali
+        self.tuval = HizalamaTuvali(bilgi_cb=self._koord_guncelle)
+        ana.add_widget(self.tuval)
+
+        # Döndürme Sürgüsü ve Hızlı Açı Butonları (-25° ile +25° arası)
+        aci_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
+        btn_sol15 = Button(text="Sol 15°", size_hint_x=0.18, font_size="11.5sp", background_color=(0.35, 0.25, 0.45, 1))
+        btn_sol1 = Button(text="-1°", size_hint_x=0.13, font_size="12sp", background_color=(0.28, 0.22, 0.38, 1))
+        self.aci_sld = Slider(min=-25.0, max=25.0, value=0.0, step=0.5, size_hint_x=0.38)
+        btn_sag1 = Button(text="+1°", size_hint_x=0.13, font_size="12sp", background_color=(0.28, 0.22, 0.38, 1))
+        btn_sag15 = Button(text="Sağ 15°", size_hint_x=0.18, font_size="11.5sp", background_color=(0.35, 0.25, 0.45, 1))
+
+        btn_sol15.bind(on_release=lambda *a: self._aci_adim(15.0))
+        btn_sol1.bind(on_release=lambda *a: self._aci_adim(1.0))
+        btn_sag1.bind(on_release=lambda *a: self._aci_adim(-1.0))
+        btn_sag15.bind(on_release=lambda *a: self._aci_adim(-15.0))
+        self.aci_sld.bind(value=self._aci_surguden)
+
+        aci_bar.add_widget(btn_sol15)
+        aci_bar.add_widget(btn_sol1)
+        aci_bar.add_widget(self.aci_sld)
+        aci_bar.add_widget(btn_sag1)
+        aci_bar.add_widget(btn_sag15)
+        ana.add_widget(aci_bar)
+
+        # Hassas 1 Piksel Yön Tuşları
+        yon_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
+        for yazi, adx, ady in [
+            ("Sol (-1)", -1, 0),
+            ("Sağ (+1)", 1, 0),
+            ("Yukarı (-1)", 0, -1),
+            ("Aşağı (+1)", 0, 1),
+            ("Sıfırla", 0, 0)
+        ]:
+            b = Button(text=yazi, font_size="11.5sp", background_color=(0.24, 0.30, 0.38, 1))
+            if yazi == "Sıfırla":
+                b.bind(on_release=lambda *a: self._sifirla())
+            else:
+                b.bind(on_release=lambda *a, x=adx, y=ady: self.tuval.ince_kaydir(x, y))
+            yon_bar.add_widget(b)
+        ana.add_widget(yon_bar)
+
+        # Alt Kontrol Butonları (Kapat | Önizle | Atla | Kaydet & Sonraki)
+        alt = BoxLayout(size_hint_y=None, height="44dp", spacing=4)
+        btn_kapat = Button(text="Kapat", size_hint_x=0.22, font_size="12.5sp", background_color=(0.65, 0.2, 0.2, 1))
+        self.btn_onizle = Button(text="Oynat", size_hint_x=0.24, font_size="12.5sp", background_color=(0.2, 0.45, 0.75, 1))
+        btn_atla = Button(text="Atla", size_hint_x=0.20, font_size="12.5sp", background_color=(0.45, 0.45, 0.2, 1))
+        btn_kaydet = Button(text="KAYDET & İLERİ", size_hint_x=0.34, font_size="12.5sp", background_color=(0.15, 0.65, 0.3, 1), bold=True)
+
+        btn_kapat.bind(on_release=lambda *a: self._kapat())
+        self.btn_onizle.bind(on_release=self._onizleme_toggle)
+        btn_atla.bind(on_release=lambda *a: self._sonraki_kare(kaydet=False))
+        btn_kaydet.bind(on_release=lambda *a: self._sonraki_kare(kaydet=True))
+
+        alt.add_widget(btn_kapat)
+        alt.add_widget(self.btn_onizle)
+        alt.add_widget(btn_atla)
+        alt.add_widget(btn_kaydet)
+        ana.add_widget(alt)
+
+        self.content = ana
+        if self.dosyalar:
+            self._mevcut_kareyi_goster()
+        else:
+            self.ust_lbl.text = "Klasörde uygun resim bulunamadı!"
+
+    def _izgara_degistir(self, *args):
+        self.izgara_idx = (self.izgara_idx + 1) % len(self.izgara_secenekleri)
+        bolum = self.izgara_secenekleri[self.izgara_idx]
+        self.tuval.izgara_bolum = bolum
+        self.btn_izgara.text = f"Izgara: {bolum}x{bolum}" if bolum > 0 else "Izgara: Kapalı"
+        self.tuval._ciz()
+
+    def _hayalet_opaklik_degistir(self, inst, val):
+        self.tuval.hayalet_opaklik = float(val)
+        self.tuval._ciz()
+
+    def _aci_adim(self, delta):
+        yeni = max(-25.0, min(25.0, round(self.tuval.aci + delta, 1)))
+        self.aci_sld.value = yeni
+
+    def _aci_surguden(self, inst, val):
+        self.tuval.aci_degistir(val, mutlak=True)
+
+    def _sifirla(self):
+        self._onizleme_durdur()
+        self.tuval.dx = 0
+        self.tuval.dy = 0
+        self.aci_sld.value = 0.0
+        self.tuval.aci_degistir(0.0, mutlak=True)
+
+    def _koord_guncelle(self, dx, dy, aci):
+        if self._oynatma_ev is not None:
+            return
+        if self.dosyalar and self.indeks < len(self.dosyalar):
+            ad = self.dosyalar[self.indeks]
+            yon_metni = f"{abs(aci):.1f}° Sol" if aci > 0.05 else (f"{abs(aci):.1f}° Sağ" if aci < -0.05 else "0°")
+            self.ust_lbl.text = f"[{self.indeks + 1}/{len(self.dosyalar)}] {ad} | X={dx}, Y={dy} | Açı: {yon_metni}"
+
+    def _mevcut_kareyi_goster(self):
+        self._onizleme_durdur()
+        if self.indeks >= len(self.dosyalar):
+            self.log_cb(f"TAMAMLANDI! Hizalı kareler '{os.path.basename(self.cikis_klasor)}' klasörüne kaydedildi.")
+            self.dismiss()
+            return
+
+        aktif_yol = os.path.join(self.kaynak_klasor, self.dosyalar[self.indeks])
+        aktif_pil = PILImage.open(aktif_yol)
+        son_yol = self.kaydedilen_yollar[-1] if self.kaydedilen_yollar else None
+        hayalet_pil = PILImage.open(son_yol) if (son_yol and os.path.exists(son_yol)) else None
+
+        self.tuval.kare_yukle(aktif_pil, hayalet_pil)
+
+        # Eğer ön izlemeden dönüldüyse önceki kaydırma ve açı ayarlarını geri yükle
+        if self._yedek_durum is not None:
+            dx, dy, aci = self._yedek_durum
+            self._yedek_durum = None
+            self.tuval.dx = dx
+            self.tuval.dy = dy
+            self.aci_sld.value = aci
+            self.tuval.aci_degistir(aci, mutlak=True)
+        else:
+            self.aci_sld.value = 0.0
+
+    def _onizleme_toggle(self, *args):
+        if self._oynatma_ev is not None:
+            self._onizleme_durdur()
+            self._mevcut_kareyi_goster()
+            return
+
+        if len(self.kaydedilen_yollar) < 2:
+            self.ust_lbl.text = "Önizleme için en az 2 kare kaydetmiş olmalısınız!"
+            return
+
+        # Oynatmaya başlamadan önce mevcut karenin ayarlarını yedekle
+        self._yedek_durum = (self.tuval.dx, self.tuval.dy, self.tuval.aci)
+        self._oynatma_idx = 0
+        self.btn_onizle.text = "Durdur"
+        self.btn_onizle.background_color = (0.85, 0.45, 0.1, 1)
+        self._oynatma_ev = Clock.schedule_interval(self._onizleme_kare_ciz, 0.14)
+
+    def _onizleme_kare_ciz(self, dt):
+        if not self.kaydedilen_yollar:
+            self._onizleme_durdur()
+            return
+        yol = self.kaydedilen_yollar[self._oynatma_idx % len(self.kaydedilen_yollar)]
+        if os.path.exists(yol):
+            pil_img = PILImage.open(yol)
+            self.tuval.kare_yukle(pil_img, hayalet_pil=None)
+            self.ust_lbl.text = f"ÖNİZLEME OYNATILIYOR: Kare {(self._oynatma_idx % len(self.kaydedilen_yollar)) + 1}/{len(self.kaydedilen_yollar)}"
+            self._oynatma_idx += 1
+
+    def _onizleme_durdur(self):
+        if self._oynatma_ev is not None:
+            self._oynatma_ev.cancel()
+            self._oynatma_ev = None
+        self.btn_onizle.text = "Oynat"
+        self.btn_onizle.background_color = (0.2, 0.45, 0.75, 1)
+
+    def _sonraki_kare(self, kaydet=True):
+        self._onizleme_durdur()
+        if not self.dosyalar or self.indeks >= len(self.dosyalar):
+            self.dismiss()
+            return
+
+        dosya_adi = self.dosyalar[self.indeks]
+        kaynak_yol = os.path.join(self.kaynak_klasor, dosya_adi)
+        ad_kok, _ = os.path.splitext(dosya_adi)
+        hedef_yol = os.path.join(self.cikis_klasor, f"{ad_kok}.png")
+
+        if kaydet:
+            import motor
+            motor.tek_kare_kaydir_ve_kaydet(kaynak_yol, hedef_yol, self.tuval.dx, self.tuval.dy, self.tuval.aci)
+            self.kaydedilen_yollar.append(hedef_yol)
+            self.log_cb(f" — Hizalandı: {dosya_adi} (X={self.tuval.dx}, Y={self.tuval.dy}, Açı={self.tuval.aci}°)")
+
+        self.indeks += 1
+        self._mevcut_kareyi_goster()
+
+    def _kapat(self):
+        self._onizleme_durdur()
+        self.dismiss()

@@ -13,7 +13,7 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 
 import motor
-from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup
+from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup
 
 def sigan_etiket(metin, oran=0.45, hiza="left", kalin=False):
     """Ekran dışına taşmayan, otomatik alt satıra geçen etiket üretir."""
@@ -174,7 +174,7 @@ class MedyaStudyosuApp(App):
             (" • 11. Renk Seçici & RGB Sürgü", self.menu_11_renk),
             (" • 12. Video -> PNG Karelerine Ayır", self.menu_12_video),
             (" • 13. Bölgesel Esnetme / Yüzgeç Animatörü", self.menu_13_bolgesel_anim),
-
+            (" • 14. Manuel Kare Hizalayıcı (Sanal Izgara)", self.menu_14_manuel_hizala),
         ]
 
         buton_renkleri = [
@@ -292,10 +292,16 @@ class MedyaStudyosuApp(App):
         ]
         def baslat(d):
             if not d["gif"]: return self.log("HATA: GIF seçilmedi!")
+            try:
+                parca = [int(x.strip()) for x in d["boyut"].split(",")]
+                if len(parca) != 2 or parca[0] <= 0 or parca[1] <= 0:
+                    raise ValueError
+                tuval = (parca[0], parca[1])
+            except Exception:
+                return self.log("HATA: Tuval boyutu 'Genişlik,Yükseklik' formatında olmalıdır (Örn: 600,600)!")
+
             ad, _ = os.path.splitext(os.path.basename(d["gif"]))
             cikis = os.path.join(os.path.dirname(d["gif"]), f"{ad}_odakli")
-            parca = d["boyut"].split(",")
-            tuval = (int(parca[0]), int(parca[-1]))
             self.arka_planda_calistir(lambda: motor.gif_karelerini_ayir_ve_merkezle(d["gif"], cikis, True, d["govde"], d["kanat"], tuval, self.log))
         AyarPopup("Roket Ortala", alanlar, baslat).open()
 
@@ -328,7 +334,13 @@ class MedyaStudyosuApp(App):
         ]
         def baslat(d):
             if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            val = float(d["deger"])
+            try:
+                val = float(d["deger"].replace(",", ".").strip())
+                if val <= 0:
+                    raise ValueError
+            except Exception:
+                return self.log("HATA: Geçerli bir pozitif sayı girin!")
+
             yg = int(val) if "Genişlik" in d["tip"] else None
             yy = int(val) if "Yükseklik" in d["tip"] else None
             yz = (val / 100.0) if "Yüzde" in d["tip"] else None
@@ -359,7 +371,14 @@ class MedyaStudyosuApp(App):
         ]
         def baslat(d):
             if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            hw, hh = map(int, d["boyut"].split(","))
+            try:
+                parcalar = [int(x.strip()) for x in d["boyut"].split(",")]
+                if len(parcalar) != 2 or parcalar[0] <= 0 or parcalar[1] <= 0:
+                    raise ValueError
+                hw, hh = parcalar[0], parcalar[1]
+            except Exception:
+                return self.log("HATA: Boyut 'Genişlik,Yükseklik' formatında olmalıdır (Örn: 1080,1920)!")
+
             hiza = int(d["hiza"][0])
             dtip = "uzat" if "Uzat" in d["dolgu"] else ("yansit" if "Yansıt" in d["dolgu"] else "sabit")
             r, g, b = d["renk"]
@@ -468,6 +487,12 @@ class MedyaStudyosuApp(App):
             )
 
         AyarPopup(f"Bölge Ayarları ({len(bolgeler)} Bölge)", alanlar, baslat).open()
+
+    def menu_14_manuel_hizala(self):
+        DosyaSeciciPopup(
+            secim_modu="klasor",
+            on_secim=lambda yol: ManuelHizalamaPopup(yol, log_cb=self.log).open()
+        ).open()
 
 if __name__ == "__main__":
     MedyaStudyosuApp().run()

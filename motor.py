@@ -170,7 +170,7 @@ def gif_karelerini_ayir_ve_merkezle(gif_yolu, cikis_klasoru, odakli=False, govde
     os.makedirs(cikis_klasoru, exist_ok=True)
     gif_img = Image.open(gif_yolu)
     kare_no = 0
-    th, tw = tuval_boyutu
+    tw, th = tuval_boyutu
     while True:
         kare_rgba = Image.new("RGBA", gif_img.size)
         kare_rgba.paste(gif_img.convert("RGBA"))
@@ -480,3 +480,38 @@ def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kar
 
     log_cb(f"TAMAMLANDI! Toplam {kare_sayisi} kare üretildi.")
     return kare_sayisi
+
+def tek_kare_kaydir_ve_kaydet(resim_yolu, kayit_yolu, dx, dy, aci_derece=0.0):
+    """Şeffaf PNG resmini merkezinden döndürür, (dx, dy) piksel kaydırır ve kaydeder."""
+    img = cv2.imread(resim_yolu, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return False
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+    elif img.ndim == 3 and img.shape[2] == 3:
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+
+    h, w = img.shape[:2]
+
+    # 1. Döndürme işlemi (Kivy saat yönü tersi +, OpenCV saat yönü tersi + uyumlu)
+    if abs(aci_derece) > 0.01:
+        M_rot = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), aci_derece, 1.0)
+        img = cv2.warpAffine(
+            img, M_rot, (w, h),
+            flags=cv2.INTER_CUBIC,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=(0, 0, 0, 0)
+        )
+
+    # 2. Kaydırma işlemi
+    M_shift = np.float32([[1, 0, dx], [0, 1, dy]])
+    sonuc = cv2.warpAffine(
+        img, M_shift, (w, h),
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(0, 0, 0, 0)
+    )
+    os.makedirs(os.path.dirname(kayit_yolu), exist_ok=True)
+    cv2.imwrite(kayit_yolu, sonuc)
+    return True
+
