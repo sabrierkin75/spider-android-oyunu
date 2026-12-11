@@ -1,23 +1,25 @@
 import os
-from PIL import Image as PILImage
+import re
+from PIL import Image as PILImage, ImageOps
 from kivy.utils import platform
 from kivy.clock import Clock
-from kivy.graphics import PushMatrix, PopMatrix, Rotate
+from kivy.graphics import PushMatrix, PopMatrix, Rotate, Color, Rectangle, Line
 from kivy.graphics.texture import Texture
 from kivy.uix.widget import Widget
 from kivy.uix.popup import Popup
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
+from kivy.uix.scrollview import ScrollView
 from kivy.uix.button import Button
 from kivy.uix.label import Label
 from kivy.uix.slider import Slider
 from kivy.uix.textinput import TextInput
 from kivy.uix.image import Image as KivyImage
-from kivy.graphics import Color, Rectangle, Line
 
 from motor import rgb_to_hex
 
 BASLANGIC_DIZINI = "/storage/emulated/0/" if platform == "android" else os.getcwd()
+
 
 def android_izinlerini_iste(log_cb=print):
     """Hem Pydroid 3'te hatasız çalışır hem de gerçek APK'da tüm dosya izinlerini ister."""
@@ -51,8 +53,7 @@ def android_izinlerini_iste(log_cb=print):
                 Intent = autoclass("android.content.Intent")
                 Settings = autoclass("android.provider.Settings")
                 Uri = autoclass("android.net.Uri")
-                
-                # Pydroid 3 veya Gerçek APK aktif penceresini bul
+
                 try:
                     PythonActivity = autoclass("org.kivy.android.PythonActivity")
                     activity = PythonActivity.mActivity
@@ -70,6 +71,7 @@ def android_izinlerini_iste(log_cb=print):
                         activity.startActivity(intent)
     except Exception as e:
         log_cb(f"İzin bilgisi: {e}")
+
 
 def ekrani_acik_tut(aktif=True):
     """Uygulama açıkken telefon ekranının (arka ışığın) kapanmasını engeller."""
@@ -93,7 +95,6 @@ def ekrani_acik_tut(aktif=True):
     except Exception as e:
         print("Ekran açık tutma hatası:", e)
 
-from kivy.uix.scrollview import ScrollView
 
 class DosyaSeciciPopup(Popup):
     """Klasör veya dosyaları farklı renkli (zebra) satırlarla listeleyen dokunmatik seçici."""
@@ -140,13 +141,12 @@ class DosyaSeciciPopup(Popup):
         self.secili_dosya = None
 
         satir_renkleri = [
-            (0.18, 0.23, 0.30, 1),  # Koyu Mavi-Gri
-            (0.24, 0.21, 0.31, 1),  # Koyu Mor-Gri
-            (0.17, 0.26, 0.25, 1),  # Koyu Yeşil-Gri
-            (0.27, 0.23, 0.19, 1),  # Koyu Kehribar-Gri
+            (0.18, 0.23, 0.30, 1),
+            (0.24, 0.21, 0.31, 1),
+            (0.17, 0.26, 0.25, 1),
+            (0.27, 0.23, 0.19, 1),
         ]
 
-        # 0. Üst Dizine Çık Satırı (Başlangıç dizininin üstüne çıkmayı engeller)
         norm_mevcut = os.path.normpath(self.mevcut_yol)
         norm_baslangic = os.path.normpath(BASLANGIC_DIZINI)
         ust_yol = os.path.dirname(norm_mevcut)
@@ -179,7 +179,6 @@ class DosyaSeciciPopup(Popup):
         for k in klasorler:
             tam_yol = os.path.join(self.mevcut_yol, k)
             renk = satir_renkleri[idx % len(satir_renkleri)]
-        # Klasör satırları
             btn = Button(
                 text=f"[+]  {k}/", size_hint_y=None, height="42dp",
                 background_normal="", background_color=renk,
@@ -194,7 +193,6 @@ class DosyaSeciciPopup(Popup):
         for d in dosyalar:
             tam_yol = os.path.join(self.mevcut_yol, d)
             renk = satir_renkleri[idx % len(satir_renkleri)]
-        # Dosya satırları
             btn = Button(
                 text=f"  •  {d}", size_hint_y=None, height="42dp",
                 background_normal="", background_color=renk,
@@ -227,11 +225,12 @@ class DosyaSeciciPopup(Popup):
                     self.on_secim(self.secili_dosya)
                 self.dismiss()
 
+
 class DokunmatikResimDamlalik(KivyImage):
     """Resim üzerinde parmakla dokunulan noktanın RGB değerini okuyan bileşen."""
     def __init__(self, pil_img, renk_callback, **kwargs):
         super().__init__(**kwargs)
-        self.pil_img = pil_img.convert("RGB")
+        self.pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
         self.renk_callback = renk_callback
         self.allow_stretch = True
         self.keep_ratio = True
@@ -268,6 +267,7 @@ class DokunmatikResimDamlalik(KivyImage):
             py = min(ph - 1, max(0, int((1.0 - rel_y) * ph)))
             rgb = self.pil_img.getpixel((px, py))
             self.renk_callback(rgb)
+
 
 class RenkSeciciPopup(Popup):
     """Damlalık + RGB Sürgü + HEX girişini tek pencerede sunan renk seçici."""
@@ -359,7 +359,7 @@ class RenkSeciciPopup(Popup):
                 rgb = (r, g, b)
             if all(0 <= c <= 255 for c in rgb):
                 self._rengi_ayarla(rgb)
-        except:
+        except Exception:
             pass
 
     def _resim_ac(self, *args):
@@ -371,7 +371,7 @@ class RenkSeciciPopup(Popup):
 
     def _resmi_yukle(self, yol):
         try:
-            pil_img = PILImage.open(yol)
+            pil_img = ImageOps.exif_transpose(PILImage.open(yol))
             pil_img.thumbnail((800, 800))
             self.resim_kutusu.clear_widgets()
             damlalik = DokunmatikResimDamlalik(pil_img, self._rengi_ayarla)
@@ -387,11 +387,12 @@ class RenkSeciciPopup(Popup):
             self.on_renk_secildi(self.secilen_rgb)
         self.dismiss()
 
+
 class DokunmatikBolgeTuvali(KivyImage):
     """Kivy içinde parmakla birden fazla dikdörtgen bölge çizip orijinal piksel koordinatlarını çıkaran tuval."""
     def __init__(self, pil_img, bilgi_cb=None, **kwargs):
         super().__init__(**kwargs)
-        self.pil_img = pil_img.convert("RGBA")
+        self.pil_img = ImageOps.exif_transpose(pil_img).convert("RGBA")
         self.bilgi_cb = bilgi_cb
         self.allow_stretch = True
         self.keep_ratio = True
@@ -403,7 +404,7 @@ class DokunmatikBolgeTuvali(KivyImage):
         self.texture = tex
 
         self.bolgeler = []
-        self.aktif_kutu = None  # (x1, y1, x2, y2) ekran koordinatı
+        self.aktif_kutu = None
         self.renkler = [
             (0.0, 0.9, 0.46),
             (0.0, 0.69, 1.0),
@@ -412,7 +413,6 @@ class DokunmatikBolgeTuvali(KivyImage):
             (0.88, 0.25, 0.98),
         ]
         self.bind(pos=self._ciz, size=self._ciz)
-
     def _ekrandan_resme(self, pos):
         nw, nh = self.norm_image_size
         if nw <= 0 or nh <= 0:
@@ -563,6 +563,7 @@ class CokluBolgeSeciciPopup(Popup):
         if self.on_tamam:
             self.on_tamam(secilenler)
 
+
 class HizalamaTuvali(Widget):
     """Sanal ızgara, merkez artısı, hayalet katman ve döndürme/kaydırma destekli hizalama tuvali."""
     def __init__(self, bilgi_cb=None, **kwargs):
@@ -574,7 +575,7 @@ class HizalamaTuvali(Widget):
         self.resim_h = 100
         self.dx = 0
         self.dy = 0
-        self.aci = 0.0  # Derece (+: Sola/Saat yönü tersi, -: Sağa/Saat yönü)
+        self.aci = 0.0
         self.izgara_bolum = 8
         self.hayalet_opaklik = 0.35
         self._dokunma_baslangic = None
@@ -585,7 +586,7 @@ class HizalamaTuvali(Widget):
         self.dx = 0
         self.dy = 0
         self.aci = 0.0
-        aktif_rgba = aktif_pil.convert("RGBA")
+        aktif_rgba = ImageOps.exif_transpose(aktif_pil).convert("RGBA")
         self.resim_w, self.resim_h = aktif_rgba.size
 
         tex = Texture.create(size=(self.resim_w, self.resim_h), colorfmt="rgba")
@@ -594,7 +595,7 @@ class HizalamaTuvali(Widget):
         self.aktif_tex = tex
 
         if hayalet_pil is not None:
-            h_rgba = hayalet_pil.convert("RGBA")
+            h_rgba = ImageOps.exif_transpose(hayalet_pil).convert("RGBA")
             htex = Texture.create(size=h_rgba.size, colorfmt="rgba")
             htex.blit_buffer(h_rgba.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
             htex.flip_vertical()
@@ -603,7 +604,6 @@ class HizalamaTuvali(Widget):
             self.hayalet_tex = None
 
         self._ciz()
-
     def _tuval_olcegi(self):
         if self.width <= 0 or self.height <= 0 or self.resim_w <= 0 or self.resim_h <= 0:
             return 1.0, 0, 0, 100, 100
@@ -676,7 +676,7 @@ class HizalamaTuvali(Widget):
                 Rectangle(pos=(rx, ry), size=(gw, gh), texture=self.aktif_tex)
                 PopMatrix()
 
-            # 4. Sanal Izgara (Dinamik Bölümlü Referans Çizgileri)
+            # 4. Sanal Izgara
             if self.izgara_bolum > 1:
                 Color(1.0, 1.0, 1.0, 0.20)
                 adim_x = gw / float(self.izgara_bolum)
@@ -708,9 +708,14 @@ class ManuelHizalamaPopup(Popup):
         self.cikis_klasor = f"{kaynak_klasor}_hizali"
         self.log_cb = log_cb
 
-        import re
         uzantilar = ('.png', '.jpg', '.jpeg', '.webp', '.bmp')
-        dosyalar = [f for f in os.listdir(kaynak_klasor) if f.lower().endswith(uzantilar)]
+        try:
+            ham_liste = os.listdir(kaynak_klasor)
+        except Exception as e:
+            ham_liste = []
+            self.log_cb(f"Klasör okuma hatası: {e}")
+
+        dosyalar = [f for f in ham_liste if f.lower().endswith(uzantilar)]
         dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', m)])
         self.dosyalar = dosyalar
         self.indeks = 0
@@ -718,17 +723,16 @@ class ManuelHizalamaPopup(Popup):
         self._oynatma_ev = None
         self._oynatma_idx = 0
         self._yedek_durum = None
+        self._onizleme_onbellek = {}
 
         ana = BoxLayout(orientation="vertical", spacing=4, padding=6)
 
-        # Üst Bilgi Etiketi
         self.ust_lbl = Label(
             text="", size_hint_y=None, height="30dp", font_size="12.5sp", bold=True, halign="center"
         )
         self.ust_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 10, None)))
         ana.add_widget(self.ust_lbl)
 
-        # Üst Görünüm Ayarları (Izgara Sıklığı + Hayalet Opaklığı)
         ayar_bar = BoxLayout(size_hint_y=None, height="34dp", spacing=6)
         self.izgara_secenekleri = [4, 8, 12, 16, 0]
         self.izgara_idx = 1
@@ -744,11 +748,9 @@ class ManuelHizalamaPopup(Popup):
         ayar_bar.add_widget(self.hayalet_sld)
         ana.add_widget(ayar_bar)
 
-        # Ana Hizalama Tuvali
         self.tuval = HizalamaTuvali(bilgi_cb=self._koord_guncelle)
         ana.add_widget(self.tuval)
 
-        # Döndürme Sürgüsü ve Hızlı Açı Butonları (-25° ile +25° arası)
         aci_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
         btn_sol15 = Button(text="Sol 15°", size_hint_x=0.18, font_size="11.5sp", background_color=(0.35, 0.25, 0.45, 1))
         btn_sol1 = Button(text="-1°", size_hint_x=0.13, font_size="12sp", background_color=(0.28, 0.22, 0.38, 1))
@@ -769,7 +771,6 @@ class ManuelHizalamaPopup(Popup):
         aci_bar.add_widget(btn_sag15)
         ana.add_widget(aci_bar)
 
-        # Hassas 1 Piksel Yön Tuşları
         yon_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
         for yazi, adx, ady in [
             ("Sol (-1)", -1, 0),
@@ -786,7 +787,6 @@ class ManuelHizalamaPopup(Popup):
             yon_bar.add_widget(b)
         ana.add_widget(yon_bar)
 
-        # Alt Kontrol Butonları (Kapat | Önizle | Atla | Kaydet & Sonraki)
         alt = BoxLayout(size_hint_y=None, height="44dp", spacing=4)
         btn_kapat = Button(text="Kapat", size_hint_x=0.22, font_size="12.5sp", background_color=(0.65, 0.2, 0.2, 1))
         self.btn_onizle = Button(text="Oynat", size_hint_x=0.24, font_size="12.5sp", background_color=(0.2, 0.45, 0.75, 1))
@@ -857,7 +857,6 @@ class ManuelHizalamaPopup(Popup):
 
         self.tuval.kare_yukle(aktif_pil, hayalet_pil)
 
-        # Eğer ön izlemeden dönüldüyse önceki kaydırma ve açı ayarlarını geri yükle
         if self._yedek_durum is not None:
             dx, dy, aci = self._yedek_durum
             self._yedek_durum = None
@@ -878,7 +877,6 @@ class ManuelHizalamaPopup(Popup):
             self.ust_lbl.text = "Önizleme için en az 2 kare kaydetmiş olmalısınız!"
             return
 
-        # Oynatmaya başlamadan önce mevcut karenin ayarlarını yedekle
         self._yedek_durum = (self.tuval.dx, self.tuval.dy, self.tuval.aci)
         self._oynatma_idx = 0
         self.btn_onizle.text = "Durdur"
@@ -889,17 +887,30 @@ class ManuelHizalamaPopup(Popup):
         if not self.kaydedilen_yollar:
             self._onizleme_durdur()
             return
-        yol = self.kaydedilen_yollar[self._oynatma_idx % len(self.kaydedilen_yollar)]
-        if os.path.exists(yol):
-            pil_img = PILImage.open(yol)
-            self.tuval.kare_yukle(pil_img, hayalet_pil=None)
-            self.ust_lbl.text = f"ÖNİZLEME OYNATILIYOR: Kare {(self._oynatma_idx % len(self.kaydedilen_yollar)) + 1}/{len(self.kaydedilen_yollar)}"
+        idx = self._oynatma_idx % len(self.kaydedilen_yollar)
+        yol = self.kaydedilen_yollar[idx]
+        if yol not in self._onizleme_onbellek and os.path.exists(yol):
+            pil_img = ImageOps.exif_transpose(PILImage.open(yol)).convert("RGBA")
+            tex = Texture.create(size=pil_img.size, colorfmt="rgba")
+            tex.blit_buffer(pil_img.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
+            tex.flip_vertical()
+            self._onizleme_onbellek[yol] = tex
+
+        if yol in self._onizleme_onbellek:
+            self.tuval.dx = 0
+            self.tuval.dy = 0
+            self.tuval.aci = 0.0
+            self.tuval.hayalet_tex = None
+            self.tuval.aktif_tex = self._onizleme_onbellek[yol]
+            self.tuval._ciz()
+            self.ust_lbl.text = f"ÖNİZLEME OYNATILIYOR: Kare {idx + 1}/{len(self.kaydedilen_yollar)}"
             self._oynatma_idx += 1
 
     def _onizleme_durdur(self):
         if self._oynatma_ev is not None:
             self._oynatma_ev.cancel()
             self._oynatma_ev = None
+        self._onizleme_onbellek.clear()
         self.btn_onizle.text = "Oynat"
         self.btn_onizle.background_color = (0.2, 0.45, 0.75, 1)
 

@@ -12,10 +12,30 @@ def rgb_to_hex(rgb):
     r, g, b = rgb
     return f"#{r:02X}{g:02X}{b:02X}"
 
+def cv2_oku_guvenli(dosya_yolu, flags=cv2.IMREAD_UNCHANGED):
+    """Türkçe karakter içeren dosya yollarını OpenCV ile hatasız okur."""
+    try:
+        veri = np.fromfile(dosya_yolu, dtype=np.uint8)
+        return cv2.imdecode(veri, flags)
+    except Exception:
+        return None
+
+def cv2_yaz_guvenli(dosya_yolu, img):
+    """Türkçe karakter içeren dosya yollarına OpenCV ile hatasız kaydeder."""
+    try:
+        uzanti = os.path.splitext(dosya_yolu)[1] or ".png"
+        basarili, tampon = cv2.imencode(uzanti, img)
+        if basarili:
+            tampon.tofile(dosya_yolu)
+            return True
+    except Exception:
+        pass
+    return False
+
 def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, tolerans=30, mod="sel", log_cb=print):
     try:
         hr, hg, hb = hedef_renk
-        resim = cv2.imread(dosya_yolu, cv2.IMREAD_UNCHANGED)
+        resim = cv2_oku_guvenli(dosya_yolu, cv2.IMREAD_UNCHANGED)
         if resim is None:
             return False
 
@@ -60,7 +80,7 @@ def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, toler
 
         son_resim = cv2.merge([bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2], alpha])
         dosya_adi, _ = os.path.splitext(os.path.basename(dosya_yolu))
-        cv2.imwrite(os.path.join(kayit_klasoru, f"{dosya_adi}_seffaf.png"), son_resim)
+        cv2_yaz_guvenli(os.path.join(kayit_klasoru, f"{dosya_adi}_seffaf.png"), son_resim)
         log_cb(f" — Şeffaflaştırıldı: {os.path.basename(dosya_yolu)}")
         return True
     except Exception as e:
@@ -69,7 +89,7 @@ def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, toler
 
 def resim_arka_planini_otomatik_sil_opencv(dosya_yolu, kayit_klasoru, log_cb=print):
     try:
-        img = cv2.imread(dosya_yolu, cv2.IMREAD_UNCHANGED)
+        img = cv2_oku_guvenli(dosya_yolu, cv2.IMREAD_UNCHANGED)
         if img is None:
             return False
         bgr = img[:, :, :3] if (len(img.shape) == 3 and img.shape[2] == 4) else img
@@ -85,7 +105,7 @@ def resim_arka_planini_otomatik_sil_opencv(dosya_yolu, kayit_klasoru, log_cb=pri
 
         son_resim = cv2.merge([bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2], otomatik_alpha])
         dosya_adi, _ = os.path.splitext(os.path.basename(dosya_yolu))
-        cv2.imwrite(os.path.join(kayit_klasoru, f"{dosya_adi}_keskin_seffaf.png"), son_resim)
+        cv2_yaz_guvenli(os.path.join(kayit_klasoru, f"{dosya_adi}_keskin_seffaf.png"), son_resim)
         log_cb(f" — Otomatik Silindi: {os.path.basename(dosya_yolu)}")
         return True
     except Exception as e:
@@ -114,7 +134,7 @@ def dinamik_kareleri_kirp(hedef_dizin, cikis_klasoru, miktarlar, log_cb=print):
     os.makedirs(cikis_klasoru, exist_ok=True)
     dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
     for dosya in dosyalar:
-        resim = cv2.imread(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
+        resim = cv2_oku_guvenli(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
         if resim is None:
             continue
         h, w = resim.shape[:2]
@@ -124,14 +144,14 @@ def dinamik_kareleri_kirp(hedef_dizin, cikis_klasoru, miktarlar, log_cb=print):
         sag = w - miktarlar.get(4, 0)
         if sag <= sol or alt <= ust:
             continue
-        cv2.imwrite(os.path.join(cikis_klasoru, dosya), resim[ust:alt, sol:sag])
+        cv2_yaz_guvenli(os.path.join(cikis_klasoru, dosya), resim[ust:alt, sol:sag])
         log_cb(f" — Kırpıldı: {dosya}")
 
 def toplu_dondur_ve_aynala(hedef_dizin, action, log_cb=print):
     dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
     for dosya in dosyalar:
         path = os.path.join(hedef_dizin, dosya)
-        img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        img = cv2_oku_guvenli(path, cv2.IMREAD_UNCHANGED)
         if img is None:
             continue
         if action == '1': img = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
@@ -139,7 +159,7 @@ def toplu_dondur_ve_aynala(hedef_dizin, action, log_cb=print):
         elif action == '3': img = cv2.rotate(img, cv2.ROTATE_180)
         elif action == '4': img = cv2.flip(img, 1)
         elif action == '5': img = cv2.flip(img, 0)
-        cv2.imwrite(path, img)
+        cv2_yaz_guvenli(path, img)
         log_cb(f" — Dönüştürüldü: {dosya}")
 
 def roket_merkezini_bul(img_np, govde_rgb, kanat_rgb):
@@ -182,11 +202,11 @@ def gif_karelerini_ayir_ve_merkezle(gif_yolu, cikis_klasoru, odakli=False, govde
                 dy = (th // 2) - merkez[1]
                 M = np.float32([[1, 0, dx], [0, 1, dy]])
                 yeni_tuval = cv2.warpAffine(frame_bgra, M, (tw, th), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
-                cv2.imwrite(os.path.join(cikis_klasoru, f"sabit_kare_{kare_no}.png"), yeni_tuval)
+                cv2_yaz_guvenli(os.path.join(cikis_klasoru, f"sabit_kare_{kare_no}.png"), yeni_tuval)
             else:
-                cv2.imwrite(os.path.join(cikis_klasoru, f"bos_kare_{kare_no}.png"), frame_bgra)
+                cv2_yaz_guvenli(os.path.join(cikis_klasoru, f"bos_kare_{kare_no}.png"), frame_bgra)
         else:
-            cv2.imwrite(os.path.join(cikis_klasoru, f"kare_{kare_no}.png"), frame_bgra)
+            cv2_yaz_guvenli(os.path.join(cikis_klasoru, f"kare_{kare_no}.png"), frame_bgra)
         log_cb(f"— Kare {kare_no} işlendi.")
         kare_no += 1
         try:
@@ -194,7 +214,6 @@ def gif_karelerini_ayir_ve_merkezle(gif_yolu, cikis_klasoru, odakli=False, govde
         except EOFError:
             break
     log_cb(f"— Toplam {kare_no} kare aktarıldı.")
-
 def maske_ve_duz_renk_uret(hedef_dizin, secilen_rgb, log_cb=print):
     dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
     r, g, b = secilen_rgb
@@ -203,7 +222,7 @@ def maske_ve_duz_renk_uret(hedef_dizin, secilen_rgb, log_cb=print):
     for dosya in dosyalar:
         if f"_{hex_adi}" in dosya or "_m." in dosya:
             continue
-        resim = cv2.imread(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
+        resim = cv2_oku_guvenli(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
         if resim is None:
             continue
         if len(resim.shape) == 3 and resim.shape[2] == 4:
@@ -212,11 +231,11 @@ def maske_ve_duz_renk_uret(hedef_dizin, secilen_rgb, log_cb=print):
             bgr, alpha = resim, np.ones(resim.shape[:2], dtype=np.uint8) * 255
         dosya_adi, uzanti = os.path.splitext(dosya)
         _, maske = cv2.threshold(alpha, 1, 255, cv2.THRESH_BINARY)
-        cv2.imwrite(os.path.join(hedef_dizin, f"{dosya_adi}_m{uzanti}"), maske)
+        cv2_yaz_guvenli(os.path.join(hedef_dizin, f"{dosya_adi}_m{uzanti}"), maske)
         b_arka = np.zeros_like(bgr, dtype=np.uint8)
         b_arka[:] = secilen_bgr
         maske_3k = cv2.merge([maske, maske, maske])
-        cv2.imwrite(os.path.join(hedef_dizin, f"{dosya_adi}_{hex_adi}{uzanti}"), np.where(maske_3k == 255, bgr, b_arka))
+        cv2_yaz_guvenli(os.path.join(hedef_dizin, f"{dosya_adi}_{hex_adi}{uzanti}"), np.where(maske_3k == 255, bgr, b_arka))
         log_cb(f" — Maskelendi: {dosya}")
 
 def toplu_resimden_gif_uret(hedef_dizin, cikis_gif_adi, kare_hizi_ms=100, sonsuz_dongu=True, log_cb=print):
@@ -246,7 +265,7 @@ def resimleri_orantili_boyutlandir(hedef_dizin, cikis_klasoru, yeni_genislik=Non
     os.makedirs(cikis_klasoru, exist_ok=True)
     dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
     for dosya in dosyalar:
-        img = cv2.imread(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
+        img = cv2_oku_guvenli(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
         if img is None:
             continue
         y, g = img.shape[:2]
@@ -261,14 +280,14 @@ def resimleri_orantili_boyutlandir(hedef_dizin, cikis_klasoru, yeni_genislik=Non
         if h_g <= 0 or h_y <= 0:
             continue
         interp = cv2.INTER_AREA if (h_g < g) else cv2.INTER_CUBIC
-        cv2.imwrite(os.path.join(cikis_klasoru, dosya), cv2.resize(img, (h_g, h_y), interpolation=interp))
+        cv2_yaz_guvenli(os.path.join(cikis_klasoru, dosya), cv2.resize(img, (h_g, h_y), interpolation=interp))
         log_cb(f" — Boyutlandırıldı: {dosya} -> {h_g}x{h_y}")
 
 def tuval_boyutunu_genislet_gelismis(hedef_dizin, cikis_klasoru, mod="kenar", miktarlar=None, hedef_w=None, hedef_h=None, hiza=5, dolgu_tipi="sabit", arka_plan_bgra=(0, 0, 0, 0), log_cb=print):
     os.makedirs(cikis_klasoru, exist_ok=True)
     dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
     for dosya in dosyalar:
-        img = cv2.imread(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
+        img = cv2_oku_guvenli(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
         if img is None:
             continue
         if img.ndim == 2:
@@ -301,19 +320,22 @@ def tuval_boyutunu_genislet_gelismis(hedef_dizin, cikis_klasoru, mod="kenar", mi
         genis = cv2.copyMakeBorder(img, ust, alt, sol, sag, borderType=b_type, value=arka_plan_bgra)
         ad, uz = os.path.splitext(dosya)
         hedef_uz = ".png" if (dolgu_tipi == "sabit" and arka_plan_bgra[3] == 0) else uz
-        cv2.imwrite(os.path.join(cikis_klasoru, f"{ad}{hedef_uz}"), genis)
+        cv2_yaz_guvenli(os.path.join(cikis_klasoru, f"{ad}{hedef_uz}"), genis)
         log_cb(f" — Kanvas Hazır: {dosya}")
 
 def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, log_cb=print):
     """APK içinde FFPyPlayer ile videoyu seçilen moda göre PNG karelerine ayırır."""
     os.makedirs(cikis_klasoru, exist_ok=True)
+    player = None
     try:
         from ffpyplayer.player import MediaPlayer
         import time
 
-        player = MediaPlayer(video_yolu, ff_opts={'paused': False, 'sync': 'video', 'an': True})
-        
-        # Videonun gerçek FPS bilgisini almaya çalış
+        player = MediaPlayer(
+            video_yolu,
+            ff_opts={'paused': False, 'sync': 'video', 'an': True, 'out_fmt': 'rgb24'}
+        )
+
         video_fps = 30.0
         baslangic_t = time.time()
         while time.time() - baslangic_t < 1.5:
@@ -333,7 +355,7 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
         elif mod == "saniye":
             saniye_araligi = max(0.1, float(deger))
             atlama_adimi = max(1, int(round(video_fps * saniye_araligi)))
-        else:  # mod == "adim"
+        else:
             atlama_adimi = max(1, int(deger))
 
         log_cb(f"Video FPS: {video_fps:.1f} | Her {atlama_adimi} karede 1 PNG alınacak...")
@@ -351,23 +373,26 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
             if okunan % atlama_adimi == 0:
                 w, h = img.get_size()
                 veri = bytes(img.to_bytearray()[0])
-                np_img = np.frombuffer(veri, dtype=np.uint8).reshape((h, w, 3))
-                bgr_img = cv2.cvtColor(np_img, cv2.COLOR_RGB2BGR)
-                cv2.imwrite(os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png"), bgr_img)
-                kaydedilen += 1
-                if kaydedilen % 20 == 0:
-                    log_cb(f"{kaydedilen} kare kaydedildi...")
+                if len(veri) == w * h * 3:
+                    np_img = np.frombuffer(veri, dtype=np.uint8).reshape((h, w, 3))
+                    bgr_img = cv2.cvtColor(np_img, cv2.COLOR_RGB2BGR)
+                    cv2_yaz_guvenli(os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png"), bgr_img)
+                    kaydedilen += 1
+                    if kaydedilen % 20 == 0:
+                        log_cb(f"{kaydedilen} kare kaydedildi...")
             okunan += 1
 
-        player.close_player()
         log_cb(f"TAMAMLANDI! Toplam {kaydedilen} PNG karesi çıkarıldı.")
     except Exception as e:
         log_cb(f"Video hatası: {e}")
+    finally:
+        if player is not None:
+            player.close_player()
 
 def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kare_sayisi=8, log_cb=print):
     """Birden fazla bölgeyi kök sınırında yırtılma olmadan pürüzsüz bükerek animasyon üretir."""
     os.makedirs(cikis_klasoru, exist_ok=True)
-    img = cv2.imread(resim_yolu, cv2.IMREAD_UNCHANGED)
+    img = cv2_oku_guvenli(resim_yolu, cv2.IMREAD_UNCHANGED)
     if img is None:
         log_cb(" — Resim okunamadı!")
         return 0
@@ -401,7 +426,7 @@ def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kar
             t = 1.0 - (roi_x / float(bw - 1))
         elif kok == "ust":
             t = roi_y / float(bh - 1)
-        else:  # "alt"
+        else:
             t = 1.0 - (roi_y / float(bh - 1))
 
         ramp = np.maximum(0.0, np.sin((np.pi / 2.0) * t)) ** 2.2
@@ -475,15 +500,15 @@ def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kar
         )
 
         cikis_yolu = os.path.join(cikis_klasoru, f"{dosya_adi}_anim_{i}.png")
-        cv2.imwrite(cikis_yolu, yeni_kare)
+        cv2_yaz_guvenli(cikis_yolu, yeni_kare)
         log_cb(f" — Kare üretildi ({i+1}/{kare_sayisi}): {os.path.basename(cikis_yolu)}")
 
     log_cb(f"TAMAMLANDI! Toplam {kare_sayisi} kare üretildi.")
     return kare_sayisi
 
 def tek_kare_kaydir_ve_kaydet(resim_yolu, kayit_yolu, dx, dy, aci_derece=0.0):
-    """Şeffaf PNG resmini merkezinden döndürür, (dx, dy) piksel kaydırır ve kaydeder."""
-    img = cv2.imread(resim_yolu, cv2.IMREAD_UNCHANGED)
+    """Şeffaf PNG resmini tek geçişte merkezinden döndürür, (dx, dy) piksel kaydırır ve kaydeder."""
+    img = cv2_oku_guvenli(resim_yolu, cv2.IMREAD_UNCHANGED)
     if img is None:
         return False
     if img.ndim == 2:
@@ -493,25 +518,15 @@ def tek_kare_kaydir_ve_kaydet(resim_yolu, kayit_yolu, dx, dy, aci_derece=0.0):
 
     h, w = img.shape[:2]
 
-    # 1. Döndürme işlemi (Kivy saat yönü tersi +, OpenCV saat yönü tersi + uyumlu)
-    if abs(aci_derece) > 0.01:
-        M_rot = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), aci_derece, 1.0)
-        img = cv2.warpAffine(
-            img, M_rot, (w, h),
-            flags=cv2.INTER_CUBIC,
-            borderMode=cv2.BORDER_CONSTANT,
-            borderValue=(0, 0, 0, 0)
-        )
+    M = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), aci_derece, 1.0)
+    M[0, 2] += dx
+    M[1, 2] += dy
 
-    # 2. Kaydırma işlemi
-    M_shift = np.float32([[1, 0, dx], [0, 1, dy]])
     sonuc = cv2.warpAffine(
-        img, M_shift, (w, h),
+        img, M, (w, h),
         flags=cv2.INTER_CUBIC,
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=(0, 0, 0, 0)
     )
     os.makedirs(os.path.dirname(kayit_yolu), exist_ok=True)
-    cv2.imwrite(kayit_yolu, sonuc)
-    return True
-
+    return cv2_yaz_guvenli(kayit_yolu, sonuc)

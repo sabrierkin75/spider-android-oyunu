@@ -2,6 +2,7 @@ import os
 import threading
 from kivy.app import App
 from kivy.clock import Clock
+from kivy.core.window import Window
 from kivy.graphics import Color, RoundedRectangle
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
@@ -14,6 +15,18 @@ from kivy.uix.popup import Popup
 
 import motor
 from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup
+
+def guvenli_int(deger, varsayilan=0):
+    try:
+        return int(str(deger).strip())
+    except (ValueError, TypeError):
+        return varsayilan
+
+def guvenli_float(deger, varsayilan=1.0):
+    try:
+        return float(str(deger).replace(",", ".").strip())
+    except (ValueError, TypeError):
+        return varsayilan
 
 def sigan_etiket(metin, oran=0.45, hiza="left", kalin=False):
     """Ekran dışına taşmayan, otomatik alt satıra geçen etiket üretir."""
@@ -78,14 +91,13 @@ class AyarPopup(Popup):
                 btn.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 10, None)))
                 btn.halign = "center"
                 filtre = alan.get("filtre", None)
-
-                def ac(b=btn, k=anahtar, m=tip, f=filtre):
-                    DosyaSeciciPopup(
-                        secim_modu=m, filtre=f,
-                        on_secim=lambda yol: self._yol_secildi(k, b, yol)
+                btn.bind(
+                    on_release=lambda inst, k=anahtar, m=tip, f=filtre: DosyaSeciciPopup(
+                        secim_modu=m,
+                        filtre=f,
+                        on_secim=lambda yol, kk=k, bb=inst: self._yol_secildi(kk, bb, yol)
                     ).open()
-
-                btn.bind(on_release=lambda *a, fn=ac: fn())
+                )
                 satir.add_widget(btn)
 
             elif tip == "renk":
@@ -98,13 +110,11 @@ class AyarPopup(Popup):
                     background_color=(r / 255.0, g / 255.0, b / 255.0, 1),
                     color=(0, 0, 0, 1) if sum(varsayilan_rgb) > 382 else (1, 1, 1, 1)
                 )
-
-                def renk_ac(b=btn, k=anahtar):
-                    RenkSeciciPopup(
-                        on_renk_secildi=lambda rgb: self._renk_secildi(k, b, rgb)
+                btn.bind(
+                    on_release=lambda inst, k=anahtar: RenkSeciciPopup(
+                        on_renk_secildi=lambda rgb, kk=k, bb=inst: self._renk_secildi(kk, bb, rgb)
                     ).open()
-
-                btn.bind(on_release=lambda *a, fn=renk_ac: fn())
+                )
                 satir.add_widget(btn)
 
             form.add_widget(satir)
@@ -144,6 +154,8 @@ class AyarPopup(Popup):
 class MedyaStudyosuApp(App):
     def build(self):
         self.title = "Medya Stüdyosu"
+        self.islem_devam_ediyor = False
+        Window.bind(on_keyboard=self._geri_tusu_yakala)
         Clock.schedule_once(lambda dt: android_izinlerini_iste(self.log), 0.5)
         Clock.schedule_once(lambda dt: ekrani_acik_tut(True), 0.8)
 
@@ -184,6 +196,12 @@ class MedyaStudyosuApp(App):
             (0.32, 0.24, 0.18, 1),
         ]
 
+        def guvenli_menu_ac(fn):
+            try:
+                fn()
+            except Exception as e:
+                self.log(f"MENÜ HATASI: {e}")
+
         for idx, (yazi, fonksiyon) in enumerate(menuler):
             btn = Button(
                 text=yazi, size_hint_y=None, height="42dp",
@@ -191,7 +209,7 @@ class MedyaStudyosuApp(App):
                 halign="left", valign="middle"
             )
             btn.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 24, None)))
-            btn.bind(on_release=lambda *a, fn=fonksiyon: fn())
+            btn.bind(on_release=lambda *a, fn=fonksiyon: guvenli_menu_ac(fn))
             izgara.add_widget(btn)
 
         scroll_menu.add_widget(izgara)
@@ -204,26 +222,51 @@ class MedyaStudyosuApp(App):
         log_baslik.add_widget(btn_temizle)
         ana.add_widget(log_baslik)
 
-        scroll_log = ScrollView(size_hint_y=0.24)
+        self.scroll_log = ScrollView(size_hint_y=0.24, do_scroll_x=False, do_scroll_y=True)
         self.log_lbl = Label(
             text="Hazır. Bir işlem seçin...\n", size_hint_y=None,
             halign="left", valign="top", font_size="13sp"
         )
         self.log_lbl.bind(texture_size=lambda inst, val: setattr(inst, "height", val[1]))
         self.log_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 12, None)))
-        scroll_log.add_widget(self.log_lbl)
-        ana.add_widget(scroll_log)
+        self.scroll_log.add_widget(self.log_lbl)
+        ana.add_widget(self.scroll_log)
 
         return ana
+
+    def _geri_tusu_yakala(self, window, key, *args):
+        if key == 27:
+            for widget in Window.children:
+                if isinstance(widget, Popup):
+                    widget.dismiss()
+                    return True
+        return False
+
     def log(self, mesaj):
         Clock.schedule_once(lambda dt: self._log_ekle(str(mesaj)))
 
     def _log_ekle(self, metin):
         self.log_lbl.text += metin + "\n"
+        if len(self.log_lbl.text) > 12000:
+            self.log_lbl.text = self.log_lbl.text[-10000:]
+        Clock.schedule_once(lambda dt: setattr(self.scroll_log, "scroll_y", 0), 0)
 
     def arka_planda_calistir(self, hedef_fn):
+        if self.islem_devam_ediyor:
+            self.log("UYARI: Devam eden bir işlem var, lütfen bitmesini bekleyin!")
+            return
+        self.islem_devam_ediyor = True
         self.log("İşlem başlatıldı, bekleyin...")
-        threading.Thread(target=hedef_fn, daemon=True).start()
+
+        def sarmalayici():
+            try:
+                hedef_fn()
+            except Exception as e:
+                self.log(f"BEKLENMEYEN HATA: {e}")
+            finally:
+                self.islem_devam_ediyor = False
+
+        threading.Thread(target=sarmalayici, daemon=True).start()
 
     def menu_1_seffaf(self):
         alanlar = [
@@ -234,18 +277,28 @@ class MedyaStudyosuApp(App):
             {"id": "cikti", "tip": "metin", "etiket": "Çıktı Adı:", "varsayilan": "Seffaf_Sonuclar"},
         ]
         def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            kayit = os.path.join(d["klasor"], d["cikti"] or "Seffaf_Sonuclar")
-            os.makedirs(kayit, exist_ok=True)
-            resimler = [f for f in os.listdir(d["klasor"]) if f.lower().endswith(motor.DESTEKLENEN_RESIMLER)]
+            if not d.get("klasor"):
+                return self.log("HATA: Klasör seçilmedi!")
+            try:
+                kayit = os.path.join(d["klasor"], d["cikti"] or "Seffaf_Sonuclar")
+                os.makedirs(kayit, exist_ok=True)
+                resimler = [f for f in os.listdir(d["klasor"]) if f.lower().endswith(motor.DESTEKLENEN_RESIMLER)]
+            except Exception as e:
+                return self.log(f"KLASÖR HATASI: {e}")
+
+            if not resimler:
+                return self.log("UYARI: Seçilen klasörde uygun resim bulunamadı!")
+
+            tol = guvenli_int(d["tol"], 30)
             def islem():
+                self.log(f"Toplam {len(resimler)} resim işleniyor...")
                 for f in resimler:
                     yol = os.path.join(d["klasor"], f)
                     if d["yontem"].startswith("3"):
                         motor.resim_arka_planini_otomatik_sil_opencv(yol, kayit, self.log)
                     else:
                         mod = "sel" if d["yontem"].startswith("1") else "renk"
-                        motor.resim_rengini_seffaf_yap_akilli(yol, d["renk"], kayit, int(d["tol"] or 30), mod, self.log)
+                        motor.resim_rengini_seffaf_yap_akilli(yol, d["renk"], kayit, tol, mod, self.log)
                 self.log("TAMAMLANDI!")
             self.arka_planda_calistir(islem)
         AyarPopup("Arka Plan Şeffaflaştır", alanlar, baslat).open()
@@ -260,7 +313,12 @@ class MedyaStudyosuApp(App):
         ]
         def baslat(d):
             if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            miktar = {1: int(d["ust"] or 0), 2: int(d["alt"] or 0), 3: int(d["sol"] or 0), 4: int(d["sag"] or 0)}
+            miktar = {
+                1: guvenli_int(d["ust"], 0),
+                2: guvenli_int(d["alt"], 0),
+                3: guvenli_int(d["sol"], 0),
+                4: guvenli_int(d["sag"], 0)
+            }
             self.arka_planda_calistir(lambda: motor.dinamik_kareleri_kirp(d["klasor"], f"{d['klasor']}_kirpilmis", miktar, self.log))
         AyarPopup("Kenar Kırpma", alanlar, baslat).open()
 
@@ -334,11 +392,8 @@ class MedyaStudyosuApp(App):
         ]
         def baslat(d):
             if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            try:
-                val = float(d["deger"].replace(",", ".").strip())
-                if val <= 0:
-                    raise ValueError
-            except Exception:
+            val = guvenli_float(d["deger"], 0.0)
+            if val <= 0:
                 return self.log("HATA: Geçerli bir pozitif sayı girin!")
 
             yg = int(val) if "Genişlik" in d["tip"] else None
@@ -357,7 +412,8 @@ class MedyaStudyosuApp(App):
         ]
         def baslat(d):
             if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            self.arka_planda_calistir(lambda: motor.toplu_resimden_gif_uret(d["klasor"], d["ad"], int(d["ms"] or 100), d["dongu"] == "Evet", self.log))
+            hiz_ms = max(10, guvenli_int(d["ms"], 100))
+            self.arka_planda_calistir(lambda: motor.toplu_resimden_gif_uret(d["klasor"], d["ad"], hiz_ms, d["dongu"] == "Evet", self.log))
         AyarPopup("GIF Üret", alanlar, baslat).open()
 
     def menu_10_kanvas(self):
@@ -420,7 +476,7 @@ class MedyaStudyosuApp(App):
             else:
                 secilen_mod = "adim"
 
-            val = float(d["deger"] or 1)
+            val = max(0.1, guvenli_float(d["deger"], 1.0))
             self.arka_planda_calistir(lambda: motor.videoyu_png_karelerine_ayir(d["video"], cikis, secilen_mod, val, self.log))
         AyarPopup("Video -> PNG Kareleri", alanlar, baslat).open()
 
@@ -439,11 +495,11 @@ class MedyaStudyosuApp(App):
 
     def _menu_13_ayar_ac(self, resim_yolu, bolgeler):
         bolge_satir_renkleri = [
-            (0.12, 0.32, 0.20, 0.95),  # #1 Bölge: Koyu Yeşil (Çerçeve: Yeşil)
-            (0.12, 0.25, 0.38, 0.95),  # #2 Bölge: Koyu Mavi (Çerçeve: Mavi)
-            (0.35, 0.31, 0.12, 0.95),  # #3 Bölge: Koyu Sarı-Altın (Çerçeve: Sarı)
-            (0.36, 0.14, 0.25, 0.95),  # #4 Bölge: Koyu Pembe (Çerçeve: Pembe)
-            (0.29, 0.15, 0.36, 0.95),  # #5 Bölge: Koyu Mor (Çerçeve: Mor)
+            (0.12, 0.32, 0.20, 0.95),
+            (0.12, 0.25, 0.38, 0.95),
+            (0.35, 0.31, 0.12, 0.95),
+            (0.36, 0.14, 0.25, 0.95),
+            (0.29, 0.15, 0.36, 0.95),
         ]
 
         alanlar = [
@@ -472,7 +528,7 @@ class MedyaStudyosuApp(App):
                     "rect": rect,
                     "hareket_tipi": d[f"tip_{idx}"][0],
                     "kok_yonu": kok_map.get(d[f"kok_{idx}"][0], "sol"),
-                    "genlik_px": int(d[f"genlik_{idx}"] or 20),
+                    "genlik_px": guvenli_int(d[f"genlik_{idx}"], 20),
                     "dalga_sayisi": float(d[f"dalga_{idx}"][0]),
                     "faz_farki": math.pi if (idx > 1 and d.get(f"zit_{idx}", "").startswith("Ters")) else 0.0
                 })
@@ -480,7 +536,7 @@ class MedyaStudyosuApp(App):
             ad, _ = os.path.splitext(os.path.basename(resim_yolu))
             klasor_adi = d["cikti"] if d["cikti"] else f"{ad}_coklu_anim"
             cikis = os.path.join(os.path.dirname(resim_yolu), klasor_adi)
-            kare_sayisi = int(d["kare_sayisi"] or 8)
+            kare_sayisi = max(2, guvenli_int(d["kare_sayisi"], 8))
 
             self.arka_planda_calistir(
                 lambda: motor.coklu_bolgesel_animasyon_uret(resim_yolu, cikis, bolge_ayarlari, kare_sayisi, self.log)
