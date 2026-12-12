@@ -937,3 +937,342 @@ class ManuelHizalamaPopup(Popup):
     def _kapat(self):
         self._onizleme_durdur()
         self.dismiss()
+
+class SilgiTuvali(Widget):
+    """Şeffaf PNG üzerinde yakınlaştırma, kaydırma, silme ve orijinalden geri getirme (onarma) destekli tuval."""
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.pil_img = None
+        self.orijinal_pil = None
+        self.orijinal_alpha = None
+        self.gecmis = []
+        self.tex = None
+        self.dama_tex = None
+        self.resim_w = 100
+        self.resim_h = 100
+        self.firca_yaricap = 18
+        self.mod = "sil"
+        self.zoom = 1.0
+        self.pan_x = 0.0
+        self.pan_y = 0.0
+        self._son_nokta = None
+        self._son_ekran_pos = None
+        self._imlec_pos = None
+        self._dama_olustur()
+        self.bind(pos=self._ciz, size=self._ciz)
+
+    def _dama_olustur(self):
+        boyut = 32
+        dama = PILImage.new("RGB", (boyut, boyut), (205, 205, 205))
+        for y in range(boyut):
+            for x in range(boyut):
+                if (x // 16 + y // 16) % 2 == 1:
+                    dama.putpixel((x, y), (145, 145, 145))
+        tex = Texture.create(size=(boyut, boyut), colorfmt="rgb")
+        tex.blit_buffer(dama.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
+        tex.wrap = 'repeat'
+        self.dama_tex = tex
+
+    def resim_yukle(self, pil_img):
+        rgba = ImageOps.exif_transpose(pil_img).convert("RGBA")
+        self.orijinal_pil = rgba.copy()
+        self.orijinal_alpha = rgba.split()[3].copy()
+        self.pil_img = rgba
+        self.gecmis = []
+        self.zoom = 1.0
+        self.pan_x = 0.0
+        self.pan_y = 0.0
+        self.resim_w, self.resim_h = self.pil_img.size
+        self._doku_guncelle()
+
+    def zoom_ayarla(self, yeni_zoom):
+        self.zoom = max(1.0, min(6.0, float(yeni_zoom)))
+        if self.zoom == 1.0:
+            self.pan_x = 0.0
+            self.pan_y = 0.0
+        self._ciz()
+
+    def _doku_guncelle(self):
+        if self.pil_img is None:
+            return
+        tex = Texture.create(size=(self.resim_w, self.resim_h), colorfmt="rgba")
+        tex.blit_buffer(self.pil_img.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
+        tex.flip_vertical()
+        self.tex = tex
+        self._ciz()
+
+    def _tuval_olcegi(self):
+        if self.width <= 0 or self.height <= 0 or self.resim_w <= 0 or self.resim_h <= 0:
+            return 1.0, 0, 0, 100, 100
+        temel_oran = min(self.width / float(self.resim_w), self.height / float(self.resim_h))
+        oran = temel_oran * self.zoom
+        gw = self.resim_w * oran
+        gh = self.resim_h * oran
+        gx = self.x + (self.width - gw) / 2.0 + self.pan_x
+        gy = self.y + (self.height - gh) / 2.0 + self.pan_y
+        return oran, gx, gy, gw, gh
+
+    def _ekrandan_resme(self, pos):
+        oran, gx, gy, gw, gh = self._tuval_olcegi()
+        if gw <= 0 or gh <= 0:
+            return None
+        rx = int((pos[0] - gx) / oran)
+        ry = int((gh - (pos[1] - gy)) / oran)
+        if 0 <= rx < self.resim_w and 0 <= ry < self.resim_h:
+            return (rx, ry)
+        return None
+
+    def _firca_uygula(self, p1, p2):
+        if self.pil_img is None:
+            return
+        from PIL import ImageDraw
+        r, g, b, a = self.pil_img.split()
+        cap = max(1, int(self.firca_yaricap))
+
+        if self.mod == "sil":
+            cizim = ImageDraw.Draw(a)
+            cizim.line([p1, p2], fill=0, width=cap * 2)
+            cizim.ellipse([p2[0] - cap, p2[1] - cap, p2[0] + cap, p2[1] + cap], fill=0)
+            self.pil_img = PILImage.merge("RGBA", (r, g, b, a))
+        elif self.mod == "onar" and self.orijinal_alpha is not None:
+            firca_mask = PILImage.new("L", (self.resim_w, self.resim_h), 0)
+            cizim = ImageDraw.Draw(firca_mask)
+            cizim.line([p1, p2], fill=255, width=cap * 2)
+            cizim.ellipse([p2[0] - cap, p2[1] - cap, p2[0] + cap, p2[1] + cap], fill=255)
+            yeni_a = PILImage.composite(self.orijinal_alpha, a, firca_mask)
+            self.pil_img = PILImage.merge("RGBA", (r, g, b, yeni_a))
+
+        self._doku_guncelle()
+
+    def geri_al(self):
+        if self.gecmis:
+            self.pil_img = self.gecmis.pop()
+            self._doku_guncelle()
+
+    def sifirla(self):
+        if self.orijinal_pil is not None:
+            self.gecmis.append(self.pil_img.copy())
+            self.pil_img = self.orijinal_pil.copy()
+            self.zoom = 1.0
+            self.pan_x = 0.0
+            self.pan_y = 0.0
+            self._doku_guncelle()
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos) and self.pil_img is not None:
+            if self.mod == "kaydir":
+                self._son_ekran_pos = touch.pos
+                return True
+
+            self._imlec_pos = touch.pos
+            pt = self._ekrandan_resme(touch.pos)
+            if pt:
+                if len(self.gecmis) >= 15:
+                    self.gecmis.pop(0)
+                self.gecmis.append(self.pil_img.copy())
+                self._son_nokta = pt
+                self._firca_uygula(pt, pt)
+                return True
+        return super().on_touch_down(touch)
+
+    def on_touch_move(self, touch):
+        if self.mod == "kaydir" and self._son_ekran_pos is not None:
+            self.pan_x += touch.pos[0] - self._son_ekran_pos[0]
+            self.pan_y += touch.pos[1] - self._son_ekran_pos[1]
+            self._son_ekran_pos = touch.pos
+            self._ciz()
+            return True
+
+        if self._son_nokta is not None and self.collide_point(*touch.pos):
+            self._imlec_pos = touch.pos
+            pt = self._ekrandan_resme(touch.pos)
+            if pt:
+                self._firca_uygula(self._son_nokta, pt)
+                self._son_nokta = pt
+                return True
+        return super().on_touch_move(touch)
+
+    def on_touch_up(self, touch):
+        if self._son_ekran_pos is not None:
+            self._son_ekran_pos = None
+            return True
+        if self._son_nokta is not None:
+            self._son_nokta = None
+            self._imlec_pos = None
+            self._ciz()
+            return True
+        return super().on_touch_up(touch)
+
+    def _ciz(self, *args):
+        self.canvas.clear()
+        oran, gx, gy, gw, gh = self._tuval_olcegi()
+        with self.canvas:
+            if self.dama_tex:
+                Color(1, 1, 1, 1)
+                self.dama_tex.uvsize = (max(1, gw / 24.0), max(1, gh / 24.0))
+                Rectangle(pos=(gx, gy), size=(gw, gh), texture=self.dama_tex)
+
+            if self.tex:
+                Color(1, 1, 1, 1)
+                Rectangle(pos=(gx, gy), size=(gw, gh), texture=self.tex)
+
+            Color(0.2, 0.85, 1.0, 0.9)
+            Line(rectangle=(gx, gy, gw, gh), width=1.5)
+
+            if self._imlec_pos and self.mod in ("sil", "onar"):
+                if self.mod == "sil":
+                    Color(1.0, 0.25, 0.25, 0.95)
+                else:
+                    Color(0.2, 0.95, 0.45, 0.95)
+                Line(circle=(self._imlec_pos[0], self._imlec_pos[1], self.firca_yaricap * oran), width=1.8)
+
+
+class SeffafSilgiPopup(Popup):
+    """Yakınlaştırma, kaydırma, silme ve onarma modlarıyla şeffaf resim kalıntılarını temizleyen pencere."""
+    def __init__(self, kaynak_klasor, log_cb=print, **kwargs):
+        super().__init__(**kwargs)
+        self.title = "Şeffaf Resim Kalıntı Silgisi & Onarıcı"
+        self.size_hint = (0.98, 0.96)
+        self.kaynak_klasor = kaynak_klasor
+        self.log_cb = log_cb
+
+        uzantilar = ('.png', '.webp')
+        try:
+            ham = os.listdir(kaynak_klasor)
+        except Exception as e:
+            ham = []
+            self.log_cb(f"Klasör okuma hatası: {e}")
+
+        dosyalar = [f for f in ham if f.lower().endswith(uzantilar)]
+        dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', m)])
+        self.dosyalar = dosyalar
+        self.indeks = 0
+
+        ana = BoxLayout(orientation="vertical", spacing=4, padding=6)
+
+        self.ust_lbl = Label(
+            text="", size_hint_y=None, height="28dp", font_size="12.5sp", bold=True, halign="center"
+        )
+        self.ust_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 10, None)))
+        ana.add_widget(self.ust_lbl)
+
+        mod_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
+        self.btn_sil = Button(text="Sil", size_hint_x=0.20, font_size="12sp", bold=True, background_color=(0.85, 0.25, 0.25, 1))
+        self.btn_onar = Button(text="Onar", size_hint_x=0.20, font_size="12sp", bold=True, background_color=(0.25, 0.30, 0.35, 1))
+        self.btn_kaydir = Button(text="Kaydır", size_hint_x=0.22, font_size="12sp", bold=True, background_color=(0.25, 0.30, 0.35, 1))
+        btn_geri = Button(text="Geri Al", size_hint_x=0.19, font_size="11.5sp", background_color=(0.35, 0.35, 0.55, 1))
+        btn_sifir = Button(text="Sıfırla", size_hint_x=0.19, font_size="11.5sp", background_color=(0.45, 0.28, 0.28, 1))
+
+        self.btn_sil.bind(on_release=lambda *a: self._mod_sec("sil"))
+        self.btn_onar.bind(on_release=lambda *a: self._mod_sec("onar"))
+        self.btn_kaydir.bind(on_release=lambda *a: self._mod_sec("kaydir"))
+        btn_geri.bind(on_release=lambda *a: self.tuval.geri_al())
+        btn_sifir.bind(on_release=lambda *a: self._tumunu_sifirla())
+
+        mod_bar.add_widget(self.btn_sil)
+        mod_bar.add_widget(self.btn_onar)
+        mod_bar.add_widget(self.btn_kaydir)
+        mod_bar.add_widget(btn_geri)
+        mod_bar.add_widget(btn_sifir)
+        ana.add_widget(mod_bar)
+
+        surgu_bar = BoxLayout(size_hint_y=None, height="36dp", spacing=4)
+        self.firca_lbl = Label(text="Çap: 18", size_hint_x=0.18, font_size="11.5sp", bold=True)
+        self.firca_sld = Slider(min=2, max=80, value=18, step=1, size_hint_x=0.32)
+        self.firca_sld.bind(value=self._firca_degistir)
+
+        self.zoom_lbl = Label(text="Zoom: 1.0x", size_hint_x=0.22, font_size="11.5sp", bold=True)
+        self.zoom_sld = Slider(min=1.0, max=5.0, value=1.0, step=0.25, size_hint_x=0.28)
+        self.zoom_sld.bind(value=self._zoom_degistir)
+
+        surgu_bar.add_widget(self.firca_lbl)
+        surgu_bar.add_widget(self.firca_sld)
+        surgu_bar.add_widget(self.zoom_lbl)
+        surgu_bar.add_widget(self.zoom_sld)
+        ana.add_widget(surgu_bar)
+
+        from kivy.uix.stencilview import StencilView
+        cerceve = StencilView()
+        self.tuval = SilgiTuvali()
+        cerceve.bind(pos=self.tuval.setter("pos"), size=self.tuval.setter("size"))
+        cerceve.add_widget(self.tuval)
+        ana.add_widget(cerceve)
+
+        alt = BoxLayout(size_hint_y=None, height="46dp", spacing=6)
+        btn_kapat = Button(text="Kapat", size_hint_x=0.22, font_size="12.5sp", background_color=(0.65, 0.2, 0.2, 1))
+        btn_atla = Button(text="Atla", size_hint_x=0.30, font_size="12.5sp", background_color=(0.45, 0.45, 0.2, 1))
+        btn_kaydet = Button(text="KAYDET & İLERİ", size_hint_x=0.48, font_size="12.5sp", background_color=(0.15, 0.65, 0.3, 1), bold=True)
+
+        btn_kapat.bind(on_release=lambda *a: self.dismiss())
+        btn_atla.bind(on_release=lambda *a: self._sonraki(kaydet=False))
+        btn_kaydet.bind(on_release=lambda *a: self._sonraki(kaydet=True))
+
+        alt.add_widget(btn_kapat)
+        alt.add_widget(btn_atla)
+        alt.add_widget(btn_kaydet)
+        ana.add_widget(alt)
+
+        self.content = ana
+        if self.dosyalar:
+            self._kare_goster()
+        else:
+            self.ust_lbl.text = "Klasörde şeffaf PNG/WEBP bulunamadı!"
+
+    def _mod_sec(self, yeni_mod):
+        self.tuval.mod = yeni_mod
+        pasif = (0.25, 0.30, 0.35, 1)
+        self.btn_sil.background_color = (0.85, 0.25, 0.25, 1) if yeni_mod == "sil" else pasif
+        self.btn_onar.background_color = (0.18, 0.70, 0.35, 1) if yeni_mod == "onar" else pasif
+        self.btn_kaydir.background_color = (0.20, 0.55, 0.85, 1) if yeni_mod == "kaydir" else pasif
+
+    def _firca_degistir(self, inst, val):
+        cap = int(val)
+        self.tuval.firca_yaricap = cap
+        self.firca_lbl.text = f"Çap: {cap}"
+
+    def _zoom_degistir(self, inst, val):
+        z = round(float(val), 2)
+        self.tuval.zoom_ayarla(z)
+        self.zoom_lbl.text = f"Zoom: {z:.1f}x"
+
+    def _tumunu_sifirla(self):
+        self.zoom_sld.value = 1.0
+        self.tuval.sifirla()
+
+    def _kare_goster(self):
+        if self.indeks >= len(self.dosyalar):
+            self.log_cb("TAMAMLANDI! Tüm şeffaf resimler gözden geçirildi.")
+            self.dismiss()
+            return
+        ad = self.dosyalar[self.indeks]
+        yol = os.path.join(self.kaynak_klasor, ad)
+        self.ust_lbl.text = f"[{self.indeks + 1}/{len(self.dosyalar)}] {ad}"
+        self.zoom_sld.value = 1.0
+        self._mod_sec("sil")
+        try:
+            pil_img = PILImage.open(yol)
+            self.tuval.resim_yukle(pil_img)
+        except Exception as e:
+            self.log_cb(f"Resim açılamadı ({ad}): {e}")
+
+    def _sonraki(self, kaydet=True):
+        if not self.dosyalar or self.indeks >= len(self.dosyalar):
+            self.dismiss()
+            return
+
+        ad = self.dosyalar[self.indeks]
+        yol = os.path.join(self.kaynak_klasor, ad)
+
+        if kaydet and self.tuval.pil_img is not None:
+            try:
+                ad_kok, _ = os.path.splitext(yol)
+                hedef = f"{ad_kok}.png"
+                self.tuval.pil_img.save(hedef, "PNG")
+                self.log_cb(f" — Kalıntılar temizlendi: {os.path.basename(hedef)}")
+            except Exception as e:
+                self.log_cb(f" — Kayıt hatası ({ad}): {e}")
+        else:
+            self.log_cb(f" — Atlandı: {ad}")
+
+        self.indeks += 1
+        self._kare_goster()
