@@ -410,13 +410,134 @@ def video_bilgisi_al(video_yolu):
     return ""
 
 def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, log_cb=print):
-    """Tekrar eden kareleri engelleyerek Android yerleşik çözücüsü veya OpenCV ile videoyu PNG karelerine ayırır."""
+    """Renk kanallarını (RGB/BGR) bozmadan videoyu PNG karelerine ayırır."""
     os.makedirs(cikis_klasoru, exist_ok=True)
     if not os.path.exists(video_yolu):
         log_cb(f"HATA: Video bulunamadı -> {video_yolu}")
         return
 
-    # 1. YÖNTEM: OpenCV VideoCapture (Masaüstü veya FFmpeg destekli ortamlarda)
+    # 1. YÖNTEM: Android Yerleşik MediaMetadataRetriever (Renk kanalları %100 doğru ve sıfır tekrar)
+    try:
+        from jnius import autoclass
+        Build_VERSION = autoclass("android.os.Build$VERSION")
+        sdk = Build_VERSION.SDK_INT
+
+        MediaMetadataRetriever = autoclass("android.media.MediaMetadataRetriever")
+        CompressFormat = autoclass("android.graphics.Bitmap$CompressFormat")
+        FileOutputStream = autoclass("java.io.FileOutputStream")
+
+        retriever = MediaMetadataRetriever()
+        retriever.setDataSource(video_yolu)
+
+        sure_str = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+        sure_ms = int(sure_str) if sure_str else 0
+        if sure_ms <= 0:
+            retriever.release()
+            log_cb("HATA: Video süresi okunamadı.")
+            return
+
+        toplam_kare = 0
+        if sdk >= 28:
+            try:
+                kare_str = retriever.extractMetadata(32)  # METADATA_KEY_VIDEO_FRAME_COUNT
+                if kare_str and int(kare_str) > 0:
+                    toplam_kare = int(kare_str)
+            except Exception:
+                toplam_kare = 0
+
+        kaydedilen = 0
+
+        # A) Gerçek kare sayısı biliniyorsa getFrameAtIndex kullan
+        if toplam_kare > 0 and sure_ms > 0:
+            gercek_fps = toplam_kare / (sure_ms / 1000.0)
+            if mod == "tum":
+                adim_kare = 1
+            elif mod == "fps":
+                adim_kare = max(1, int(round(gercek_fps / max(0.1, float(deger)))))
+            elif mod == "saniye":
+                adim_kare = max(1, int(round(gercek_fps * max(0.1, float(deger)))))
+            else:
+                adim_kare = max(1, int(round(float(deger))))
+
+            log_cb(f"Android Çözücü: {toplam_kare} kare ({gercek_fps:.1f} FPS) | Her {adim_kare} karede 1 alınıyor...")
+
+            for idx in range(0, toplam_kare, adim_kare):
+                bmp = retriever.getFrameAtIndex(idx)
+                if bmp is not None:
+                    hedef_dosya = os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png")
+                    fos = FileOutputStream(hedef_dosya)
+                    bmp.compress(CompressFormat.PNG, 100, fos)
+                    fos.flush()
+                    fos.close()
+                    bmp.recycle()
+
+                    kaydedilen += 1
+                    if kaydedilen % 15 == 0:
+                        log_cb(f"{kaydedilen} kare kaydedildi...")
+
+            retriever.release()
+            if kaydedilen > 0:
+                log_cb(f"TAMAMLANDI! Toplam {kaydedilen} orijinal renkli PNG karesi çıkarıldı.")
+                return
+
+        # B) Kare sayısı okunamıyorsa zaman tabanlı oku + tekrar filtrele
+        video_fps = 30.0
+        if mod == "tum":
+            adim_us = int(1_000_000 / video_fps)
+        elif mod == "fps":
+            adim_us = int(1_000_000 / max(0.1, float(deger)))
+        elif mod == "saniye":
+            adim_us = int(max(0.1, float(deger)) * 1_000_000)
+        else:
+            adim_us = int((1_000_000 / video_fps) * max(1, int(round(float(deger)))))
+
+        toplam_us = sure_ms * 1000
+        log_cb(f"Android zaman tabanlı çözücü aktif | Süre: {sure_ms/1000:.1f} sn...")
+
+        su_an_us = 0
+        onceki_kucuk = None
+        OPTION_CLOSEST = 3
+
+        while su_an_us <= toplam_us:
+            bmp = retriever.getFrameAtTime(su_an_us, OPTION_CLOSEST)
+            if bmp is not None:
+                kucuk = bmp.createScaledBitmap(bmp, 32, 32, False)
+                ayni_kare = False
+                if onceki_kucuk is not None and kucuk.sameAs(onceki_kucuk):
+                    ayni_kare = True
+
+                if not ayni_kare:
+                    hedef_dosya = os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png")
+                    fos = FileOutputStream(hedef_dosya)
+                    bmp.compress(CompressFormat.PNG, 100, fos)
+                    fos.flush()
+                    fos.close()
+
+                    if onceki_kucuk is not None:
+                        onceki_kucuk.recycle()
+                    onceki_kucuk = kucuk
+                    kaydedilen += 1
+                    if kaydedilen % 15 == 0:
+                        log_cb(f"{kaydedilen} kare kaydedildi...")
+                else:
+                    kucuk.recycle()
+
+                bmp.recycle()
+            su_an_us += adim_us
+
+        if onceki_kucuk is not None:
+            onceki_kucuk.recycle()
+        retriever.release()
+
+        if kaydedilen > 0:
+            log_cb(f"TAMAMLANDI! Toplam {kaydedilen} PNG karesi çıkarıldı.")
+            return
+    except ImportError:
+        pass
+    except Exception as e:
+        log_cb(f"Android çözücü uyarısı: {e}")
+
+    # 2. YÖNTEM: OpenCV VideoCapture (Yalnızca masaüstü bilgisayarlar için yedek)
     try:
         cap = cv2.VideoCapture(video_yolu)
         if cap.isOpened():
@@ -450,128 +571,6 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
             if kaydedilen > 0:
                 log_cb(f"TAMAMLANDI! Toplam {kaydedilen} PNG karesi çıkarıldı.")
                 return
-    except Exception:
-        pass
-
-    # 2. YÖNTEM: Android Yerleşik MediaMetadataRetriever (Gerçek Kare İndeksi + Tekrar Filtresi)
-    try:
-        from jnius import autoclass
-        Build_VERSION = autoclass("android.os.Build$VERSION")
-        sdk = Build_VERSION.SDK_INT
-
-        MediaMetadataRetriever = autoclass("android.media.MediaMetadataRetriever")
-        CompressFormat = autoclass("android.graphics.Bitmap$CompressFormat")
-        FileOutputStream = autoclass("java.io.FileOutputStream")
-
-        retriever = MediaMetadataRetriever()
-        retriever.setDataSource(video_yolu)
-
-        sure_str = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-        sure_ms = int(sure_str) if sure_str else 0
-        if sure_ms <= 0:
-            retriever.release()
-            log_cb("HATA: Video süresi okunamadı.")
-            return
-
-        # Toplam kare sayısını oku (Android 9 / API 28+)
-        toplam_kare = 0
-        if sdk >= 28:
-            try:
-                kare_str = retriever.extractMetadata(32)  # METADATA_KEY_VIDEO_FRAME_COUNT
-                if kare_str and int(kare_str) > 0:
-                    toplam_kare = int(kare_str)
-            except Exception:
-                toplam_kare = 0
-
-        kaydedilen = 0
-
-        # A) Gerçek kare sayısı biliniyorsa getFrameAtIndex kullan (Sıfır tekrar, %100 kesin kare)
-        if toplam_kare > 0 and sure_ms > 0:
-            gercek_fps = toplam_kare / (sure_ms / 1000.0)
-            if mod == "tum":
-                adim_kare = 1
-            elif mod == "fps":
-                adim_kare = max(1, int(round(gercek_fps / max(0.1, float(deger)))))
-            elif mod == "saniye":
-                adim_kare = max(1, int(round(gercek_fps * max(0.1, float(deger)))))
-            else:
-                adim_kare = max(1, int(round(float(deger))))
-
-            log_cb(f"Video: {toplam_kare} kare ({gercek_fps:.1f} FPS) | Her {adim_kare} karede 1 alınıyor...")
-
-            for idx in range(0, toplam_kare, adim_kare):
-                bmp = retriever.getFrameAtIndex(idx)
-                if bmp is not None:
-                    hedef_dosya = os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png")
-                    fos = FileOutputStream(hedef_dosya)
-                    bmp.compress(CompressFormat.PNG, 100, fos)
-                    fos.flush()
-                    fos.close()
-                    bmp.recycle()
-
-                    kaydedilen += 1
-                    if kaydedilen % 15 == 0:
-                        log_cb(f"{kaydedilen} kare kaydedildi...")
-
-            retriever.release()
-            if kaydedilen > 0:
-                log_cb(f"TAMAMLANDI! Toplam {kaydedilen} benzersiz PNG karesi çıkarıldı.")
-                return
-
-        # B) Kare sayısı okunamıyorsa zaman tabanlı oku + aynı kareleri filtrele
-        video_fps = 30.0
-        if mod == "tum":
-            adim_us = int(1_000_000 / video_fps)
-        elif mod == "fps":
-            adim_us = int(1_000_000 / max(0.1, float(deger)))
-        elif mod == "saniye":
-            adim_us = int(max(0.1, float(deger)) * 1_000_000)
-        else:
-            adim_us = int((1_000_000 / video_fps) * max(1, int(round(float(deger)))))
-
-        toplam_us = sure_ms * 1000
-        log_cb(f"Zaman tabanlı çözücü aktif | Süre: {sure_ms/1000:.1f} sn...")
-
-        su_an_us = 0
-        onceki_kucuk = None
-        OPTION_CLOSEST = 3
-
-        while su_an_us <= toplam_us:
-            bmp = retriever.getFrameAtTime(su_an_us, OPTION_CLOSEST)
-            if bmp is not None:
-                # Hızlı tekrar kontrolü için 32x32 küçük parmak izi karşılaştırması
-                kucuk = bmp.createScaledBitmap(bmp, 32, 32, False)
-                ayni_kare = False
-                if onceki_kucuk is not None and kucuk.sameAs(onceki_kucuk):
-                    ayni_kare = True
-
-                if not ayni_kare:
-                    hedef_dosya = os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png")
-                    fos = FileOutputStream(hedef_dosya)
-                    bmp.compress(CompressFormat.PNG, 100, fos)
-                    fos.flush()
-                    fos.close()
-
-                    if onceki_kucuk is not None:
-                        onceki_kucuk.recycle()
-                    onceki_kucuk = kucuk
-                    kaydedilen += 1
-                    if kaydedilen % 15 == 0:
-                        log_cb(f"{kaydedilen} kare kaydedildi...")
-                else:
-                    kucuk.recycle()
-
-                bmp.recycle()
-            su_an_us += adim_us
-
-        if onceki_kucuk is not None:
-            onceki_kucuk.recycle()
-        retriever.release()
-
-        if kaydedilen > 0:
-            log_cb(f"TAMAMLANDI! Toplam {kaydedilen} PNG karesi çıkarıldı.")
-        else:
-            log_cb("HATA: Videodan kare alınamadı.")
     except Exception as e:
         log_cb(f"Video hatası: {e}")
 
