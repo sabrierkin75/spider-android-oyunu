@@ -8,7 +8,7 @@ source.include_exts = py,png,jpg,kv,atlas,json
 # Proje dizininde setup.py algılanması için şu satırın önündeki '#' işaretini kaldırın veya ekleyin:
 android.ignore_setup_py = True
 icon.filename = %(source.dir)s/medyastudyo.png
-version = 1.0.0
+version = 1.0.14
 # Gerekli paketleri ekleyin (ffpyplayer video->png için yerleşik FFmpeg sağlar)
 requirements = python3,kivy==2.3.0,pyjnius,android,numpy,pillow,opencv,ffpyplayer
 
