@@ -14,7 +14,7 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 
 import motor
-from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup
+from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup
 
 def guvenli_int(deger, varsayilan=0):
     try:
@@ -135,7 +135,12 @@ class AyarPopup(Popup):
 
     def _yol_secildi(self, anahtar, buton, yol):
         self.degerler[anahtar] = yol
-        buton.text = os.path.basename(yol) or yol
+        ad = os.path.basename(yol) or yol
+        if os.path.isfile(yol) and yol.lower().endswith(motor.DESTEKLENEN_VIDEOLAR):
+            bilgi = motor.video_bilgisi_al(yol)
+            if bilgi:
+                ad = f"{ad} ({bilgi})"
+        buton.text = ad
 
     def _renk_secildi(self, anahtar, buton, rgb):
         self.degerler[anahtar] = rgb
@@ -187,6 +192,7 @@ class MedyaStudyosuApp(App):
             (" • 12. Video -> PNG Karelerine Ayır", self.menu_12_video),
             (" • 13. Bölgesel Esnetme / Yüzgeç Animatörü", self.menu_13_bolgesel_anim),
             (" • 14. Manuel Kare Hizalayıcı (Sanal Izgara)", self.menu_14_manuel_hizala),
+            (" • 15. Şeffaf Resim Kalıntı Silgisi (Manuel)", self.menu_15_seffaf_silgi),
         ]
 
         buton_renkleri = [
@@ -274,6 +280,7 @@ class MedyaStudyosuApp(App):
             {"id": "yontem", "tip": "secim", "etiket": "Yöntem:", "secenekler": ["1-Dış Arka Plan", "2-Tüm Renkler", "3-Otomatik AI"]},
             {"id": "renk", "tip": "renk", "etiket": "Renk:"},
             {"id": "tol", "tip": "metin", "etiket": "Tolerans:", "varsayilan": "30"},
+            {"id": "tiras", "tip": "secim", "etiket": "Kenar Tıraş (px):", "secenekler": ["1", "0", "2", "3"]},
             {"id": "cikti", "tip": "metin", "etiket": "Çıktı Adı:", "varsayilan": "Seffaf_Sonuclar"},
         ]
         def baslat(d):
@@ -290,15 +297,17 @@ class MedyaStudyosuApp(App):
                 return self.log("UYARI: Seçilen klasörde uygun resim bulunamadı!")
 
             tol = guvenli_int(d["tol"], 30)
+            tiras_px = guvenli_int(d.get("tiras", "1"), 1)
+
             def islem():
-                self.log(f"Toplam {len(resimler)} resim işleniyor...")
+                self.log(f"Toplam {len(resimler)} resim işleniyor (Tıraş: {tiras_px}px)...")
                 for f in resimler:
                     yol = os.path.join(d["klasor"], f)
                     if d["yontem"].startswith("3"):
-                        motor.resim_arka_planini_otomatik_sil_opencv(yol, kayit, self.log)
+                        motor.resim_arka_planini_otomatik_sil_opencv(yol, kayit, self.log, tiras_px=tiras_px)
                     else:
                         mod = "sel" if d["yontem"].startswith("1") else "renk"
-                        motor.resim_rengini_seffaf_yap_akilli(yol, d["renk"], kayit, tol, mod, self.log)
+                        motor.resim_rengini_seffaf_yap_akilli(yol, d["renk"], kayit, tol, mod, self.log, tiras_px=tiras_px)
                 self.log("TAMAMLANDI!")
             self.arka_planda_calistir(islem)
         AyarPopup("Arka Plan Şeffaflaştır", alanlar, baslat).open()
@@ -548,6 +557,12 @@ class MedyaStudyosuApp(App):
         DosyaSeciciPopup(
             secim_modu="klasor",
             on_secim=lambda yol: ManuelHizalamaPopup(yol, log_cb=self.log).open()
+        ).open()
+
+    def menu_15_seffaf_silgi(self):
+        DosyaSeciciPopup(
+            secim_modu="klasor",
+            on_secim=lambda yol: SeffafSilgiPopup(yol, log_cb=self.log).open()
         ).open()
 
 if __name__ == "__main__":

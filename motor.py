@@ -32,7 +32,37 @@ def cv2_yaz_guvenli(dosya_yolu, img):
         pass
     return False
 
-def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, tolerans=30, mod="sel", log_cb=print):
+def _kenar_hare_temizle(bgr, alpha, hedef_rgb=None, tiras_px=1):
+    """Şeffaf sınırda kalan arka plan renk sızıntısını (halo/fringe) ve yarım pikselleri temizler."""
+    kernel = np.ones((3, 3), np.uint8)
+    adim = max(0, int(tiras_px))
+
+    if adim > 0:
+        ic_maske = cv2.erode(alpha, kernel, iterations=adim)
+    else:
+        ic_maske = alpha.copy()
+
+    # Ara saydamlıkları sıfırla: ya tam şeffaf (0) ya tam opak (255)
+    yeni_alpha = np.where(ic_maske > 127, 255, 0).astype(np.uint8)
+
+    # Renk Arındırma (Decontamination): Kenar piksellerindeki arka plan rengi bulaşmasını sil
+    temiz_bgr = bgr.copy()
+    if hedef_rgb is not None:
+        sinir_hatti = cv2.subtract(cv2.dilate(yeni_alpha, kernel, iterations=1), cv2.erode(yeni_alpha, kernel, iterations=1))
+        sinir_mask = (sinir_hatti > 0) & (yeni_alpha > 0)
+
+        if np.any(sinir_mask):
+            saf_ic = cv2.erode(yeni_alpha, kernel, iterations=2)
+            saf_bgr = bgr.copy()
+            saf_bgr[saf_ic == 0] = 0
+            genis_bgr = cv2.dilate(saf_bgr, kernel, iterations=2)
+            gecerli = sinir_mask & (np.sum(genis_bgr, axis=2) > 0)
+            temiz_bgr[gecerli] = genis_bgr[gecerli]
+
+    return temiz_bgr, yeni_alpha
+
+
+def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, tolerans=30, mod="sel", log_cb=print, tiras_px=1):
     try:
         hr, hg, hb = hedef_renk
         resim = cv2_oku_guvenli(dosya_yolu, cv2.IMREAD_UNCHANGED)
@@ -56,15 +86,19 @@ def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, toler
             calisma_bgr = bgr.copy()
             dolgu_rengi = (255, 255, 255) if (hr == 0 and hg == 0 and hb == 0) else (0, 0, 0)
 
-            koseler = ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))
-            for kose in koseler:
-                kx, ky = kose
+            kenar_noktalari = []
+            for x in range(0, w, max(1, w // 40)):
+                kenar_noktalari.extend([(x, 0), (x, h - 1)])
+            for y in range(0, h, max(1, h // 40)):
+                kenar_noktalari.extend([(0, y), (w - 1, y)])
+
+            esik = 0 if tolerans == 0 else tolerans + 12
+            for kx, ky in kenar_noktalari:
                 if mask[ky + 1, kx + 1] == 0:
                     pb, pg, pr = calisma_bgr[ky, kx]
-                    esik = 0 if tolerans == 0 else tolerans + 15
                     if abs(int(pb) - hb) <= esik and abs(int(pg) - hg) <= esik and abs(int(pr) - hr) <= esik:
                         cv2.floodFill(
-                            calisma_bgr, mask, kose, dolgu_rengi,
+                            calisma_bgr, mask, (kx, ky), dolgu_rengi,
                             (tolerans, tolerans, tolerans),
                             (tolerans, tolerans, tolerans)
                         )
@@ -72,22 +106,25 @@ def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, toler
             alpha = yeni_alpha
         else:
             renk_mesafesi = np.sqrt(
-                (bgr[:, :, 2].astype(int) - hr) ** 2 +
-                (bgr[:, :, 1].astype(int) - hg) ** 2 +
-                (bgr[:, :, 0].astype(int) - hb) ** 2
+                (bgr[:, :, 2].astype(np.float32) - hr) ** 2 +
+                (bgr[:, :, 1].astype(np.float32) - hg) ** 2 +
+                (bgr[:, :, 0].astype(np.float32) - hb) ** 2
             )
             alpha[renk_mesafesi <= tolerans] = 0
 
-        son_resim = cv2.merge([bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2], alpha])
+        temiz_bgr, keskin_alpha = _kenar_hare_temizle(bgr, alpha, hedef_rgb=hedef_renk, tiras_px=tiras_px)
+
+        son_resim = cv2.merge([temiz_bgr[:, :, 0], temiz_bgr[:, :, 1], temiz_bgr[:, :, 2], keskin_alpha])
         dosya_adi, _ = os.path.splitext(os.path.basename(dosya_yolu))
         cv2_yaz_guvenli(os.path.join(kayit_klasoru, f"{dosya_adi}_seffaf.png"), son_resim)
-        log_cb(f" — Şeffaflaştırıldı: {os.path.basename(dosya_yolu)}")
+        log_cb(f" — Keskin Şeffaflaştırıldı: {os.path.basename(dosya_yolu)}")
         return True
     except Exception as e:
         log_cb(f" — Hata ({os.path.basename(dosya_yolu)}): {e}")
         return False
 
-def resim_arka_planini_otomatik_sil_opencv(dosya_yolu, kayit_klasoru, log_cb=print):
+
+def resim_arka_planini_otomatik_sil_opencv(dosya_yolu, kayit_klasoru, log_cb=print, tiras_px=1):
     try:
         img = cv2_oku_guvenli(dosya_yolu, cv2.IMREAD_UNCHANGED)
         if img is None:
@@ -97,16 +134,19 @@ def resim_arka_planini_otomatik_sil_opencv(dosya_yolu, kayit_klasoru, log_cb=pri
         maske = np.zeros((h, w), np.uint8)
         bgdModel = np.zeros((1, 65), np.float64)
         fgdModel = np.zeros((1, 65), np.float64)
-        emniyet = (5, 5, max(1, w - 10), max(1, h - 10))
+        emniyet = (4, 4, max(1, w - 8), max(1, h - 8))
 
-        cv2.grabCut(bgr, maske, emniyet, bgdModel, fgdModel, 5, cv2.GC_INIT_WITH_RECT)
-        otomatik_alpha = np.where((maske == 2) | (maske == 0), 0, 255).astype('uint8')
-        otomatik_alpha = cv2.GaussianBlur(otomatik_alpha, (3, 3), 0)
+        cv2.grabCut(bgr, maske, emniyet, bgdModel, fgdModel, 7, cv2.GC_INIT_WITH_RECT)
+        ham_alpha = np.where((maske == 2) | (maske == 0), 0, 255).astype(np.uint8)
 
-        son_resim = cv2.merge([bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2], otomatik_alpha])
+        kose_bgr = bgr[0, 0]
+        kose_rgb = (int(kose_bgr[2]), int(kose_bgr[1]), int(kose_bgr[0]))
+        temiz_bgr, keskin_alpha = _kenar_hare_temizle(bgr, ham_alpha, hedef_rgb=kose_rgb, tiras_px=tiras_px)
+
+        son_resim = cv2.merge([temiz_bgr[:, :, 0], temiz_bgr[:, :, 1], temiz_bgr[:, :, 2], keskin_alpha])
         dosya_adi, _ = os.path.splitext(os.path.basename(dosya_yolu))
         cv2_yaz_guvenli(os.path.join(kayit_klasoru, f"{dosya_adi}_keskin_seffaf.png"), son_resim)
-        log_cb(f" — Otomatik Silindi: {os.path.basename(dosya_yolu)}")
+        log_cb(f" — Keskin Otomatik Silindi: {os.path.basename(dosya_yolu)}")
         return True
     except Exception as e:
         log_cb(f" — Hata ({os.path.basename(dosya_yolu)}): {e}")
@@ -323,71 +363,217 @@ def tuval_boyutunu_genislet_gelismis(hedef_dizin, cikis_klasoru, mod="kenar", mi
         cv2_yaz_guvenli(os.path.join(cikis_klasoru, f"{ad}{hedef_uz}"), genis)
         log_cb(f" — Kanvas Hazır: {dosya}")
 
-def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, log_cb=print):
-    """APK içinde FFPyPlayer ile videoyu seçilen moda göre PNG karelerine ayırır."""
-    os.makedirs(cikis_klasoru, exist_ok=True)
-    player = None
+def video_bilgisi_al(video_yolu):
+    """Videonun FPS, toplam kare ve süre bilgisini hızlıca okur."""
+    if not video_yolu or not os.path.exists(video_yolu):
+        return ""
     try:
-        from ffpyplayer.player import MediaPlayer
-        import time
+        cap = cv2.VideoCapture(video_yolu)
+        if cap.isOpened():
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            toplam = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            cap.release()
+            if fps and fps > 0 and not math.isnan(fps):
+                sure = (toplam / fps) if toplam > 0 else 0
+                if toplam > 0:
+                    return f"{fps:.1f} FPS | {toplam} Kare | {sure:.1f} sn"
+                return f"{fps:.1f} FPS"
+    except Exception:
+        pass
 
-        player = MediaPlayer(
-            video_yolu,
-            ff_opts={'paused': False, 'sync': 'video', 'an': True, 'out_fmt': 'rgb24'}
-        )
+    try:
+        from jnius import autoclass
+        Build_VERSION = autoclass("android.os.Build$VERSION")
+        MediaMetadataRetriever = autoclass("android.media.MediaMetadataRetriever")
+        retriever = MediaMetadataRetriever()
+        retriever.setDataSource(video_yolu)
 
-        video_fps = 30.0
-        baslangic_t = time.time()
-        while time.time() - baslangic_t < 1.5:
-            meta = player.get_metadata()
-            if meta and meta.get('frame_rate'):
-                num, den = meta['frame_rate']
-                if den and den > 0 and num > 0:
-                    video_fps = float(num) / float(den)
+        sure_str = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+        sure_ms = int(sure_str) if sure_str else 0
+
+        toplam_kare = 0
+        if Build_VERSION.SDK_INT >= 28:
+            kare_str = retriever.extractMetadata(32)
+            if kare_str and int(kare_str) > 0:
+                toplam_kare = int(kare_str)
+
+        retriever.release()
+
+        if toplam_kare > 0 and sure_ms > 0:
+            fps = toplam_kare / (sure_ms / 1000.0)
+            return f"{fps:.1f} FPS | {toplam_kare} Kare | {sure_ms/1000:.1f} sn"
+        elif sure_ms > 0:
+            return f"~30.0 FPS | {sure_ms/1000:.1f} sn"
+    except Exception:
+        pass
+
+    return ""
+
+def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, log_cb=print):
+    """Tekrar eden kareleri engelleyerek Android yerleşik çözücüsü veya OpenCV ile videoyu PNG karelerine ayırır."""
+    os.makedirs(cikis_klasoru, exist_ok=True)
+    if not os.path.exists(video_yolu):
+        log_cb(f"HATA: Video bulunamadı -> {video_yolu}")
+        return
+
+    # 1. YÖNTEM: OpenCV VideoCapture (Masaüstü veya FFmpeg destekli ortamlarda)
+    try:
+        cap = cv2.VideoCapture(video_yolu)
+        if cap.isOpened():
+            video_fps = cap.get(cv2.CAP_PROP_FPS)
+            if not video_fps or video_fps <= 0 or math.isnan(video_fps):
+                video_fps = 30.0
+
+            if mod == "tum":
+                atlama_adimi = 1
+            elif mod == "fps":
+                atlama_adimi = max(1, int(round(video_fps / max(0.1, float(deger)))))
+            elif mod == "saniye":
+                atlama_adimi = max(1, int(round(video_fps * max(0.1, float(deger)))))
+            else:
+                atlama_adimi = max(1, int(deger))
+
+            okunan = 0
+            kaydedilen = 0
+            while True:
+                ret, frame = cap.read()
+                if not ret or frame is None:
                     break
-            time.sleep(0.05)
-
-        if mod == "tum":
-            atlama_adimi = 1
-        elif mod == "fps":
-            hedef_fps = max(0.1, float(deger))
-            atlama_adimi = max(1, int(round(video_fps / hedef_fps)))
-        elif mod == "saniye":
-            saniye_araligi = max(0.1, float(deger))
-            atlama_adimi = max(1, int(round(video_fps * saniye_araligi)))
-        else:
-            atlama_adimi = max(1, int(deger))
-
-        log_cb(f"Video FPS: {video_fps:.1f} | Her {atlama_adimi} karede 1 PNG alınacak...")
-
-        okunan = 0
-        kaydedilen = 0
-        while True:
-            frame, val = player.get_frame()
-            if val == 'eof':
-                break
-            if frame is None:
-                time.sleep(0.005)
-                continue
-            img, t = frame
-            if okunan % atlama_adimi == 0:
-                w, h = img.get_size()
-                veri = bytes(img.to_bytearray()[0])
-                if len(veri) == w * h * 3:
-                    np_img = np.frombuffer(veri, dtype=np.uint8).reshape((h, w, 3))
-                    bgr_img = cv2.cvtColor(np_img, cv2.COLOR_RGB2BGR)
-                    cv2_yaz_guvenli(os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png"), bgr_img)
+                if okunan % atlama_adimi == 0:
+                    cv2_yaz_guvenli(os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png"), frame)
                     kaydedilen += 1
                     if kaydedilen % 20 == 0:
                         log_cb(f"{kaydedilen} kare kaydedildi...")
-            okunan += 1
+                okunan += 1
+            cap.release()
 
-        log_cb(f"TAMAMLANDI! Toplam {kaydedilen} PNG karesi çıkarıldı.")
+            if kaydedilen > 0:
+                log_cb(f"TAMAMLANDI! Toplam {kaydedilen} PNG karesi çıkarıldı.")
+                return
+    except Exception:
+        pass
+
+    # 2. YÖNTEM: Android Yerleşik MediaMetadataRetriever (Gerçek Kare İndeksi + Tekrar Filtresi)
+    try:
+        from jnius import autoclass
+        Build_VERSION = autoclass("android.os.Build$VERSION")
+        sdk = Build_VERSION.SDK_INT
+
+        MediaMetadataRetriever = autoclass("android.media.MediaMetadataRetriever")
+        CompressFormat = autoclass("android.graphics.Bitmap$CompressFormat")
+        FileOutputStream = autoclass("java.io.FileOutputStream")
+
+        retriever = MediaMetadataRetriever()
+        retriever.setDataSource(video_yolu)
+
+        sure_str = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+        sure_ms = int(sure_str) if sure_str else 0
+        if sure_ms <= 0:
+            retriever.release()
+            log_cb("HATA: Video süresi okunamadı.")
+            return
+
+        # Toplam kare sayısını oku (Android 9 / API 28+)
+        toplam_kare = 0
+        if sdk >= 28:
+            try:
+                kare_str = retriever.extractMetadata(32)  # METADATA_KEY_VIDEO_FRAME_COUNT
+                if kare_str and int(kare_str) > 0:
+                    toplam_kare = int(kare_str)
+            except Exception:
+                toplam_kare = 0
+
+        kaydedilen = 0
+
+        # A) Gerçek kare sayısı biliniyorsa getFrameAtIndex kullan (Sıfır tekrar, %100 kesin kare)
+        if toplam_kare > 0 and sure_ms > 0:
+            gercek_fps = toplam_kare / (sure_ms / 1000.0)
+            if mod == "tum":
+                adim_kare = 1
+            elif mod == "fps":
+                adim_kare = max(1, int(round(gercek_fps / max(0.1, float(deger)))))
+            elif mod == "saniye":
+                adim_kare = max(1, int(round(gercek_fps * max(0.1, float(deger)))))
+            else:
+                adim_kare = max(1, int(round(float(deger))))
+
+            log_cb(f"Video: {toplam_kare} kare ({gercek_fps:.1f} FPS) | Her {adim_kare} karede 1 alınıyor...")
+
+            for idx in range(0, toplam_kare, adim_kare):
+                bmp = retriever.getFrameAtIndex(idx)
+                if bmp is not None:
+                    hedef_dosya = os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png")
+                    fos = FileOutputStream(hedef_dosya)
+                    bmp.compress(CompressFormat.PNG, 100, fos)
+                    fos.flush()
+                    fos.close()
+                    bmp.recycle()
+
+                    kaydedilen += 1
+                    if kaydedilen % 15 == 0:
+                        log_cb(f"{kaydedilen} kare kaydedildi...")
+
+            retriever.release()
+            if kaydedilen > 0:
+                log_cb(f"TAMAMLANDI! Toplam {kaydedilen} benzersiz PNG karesi çıkarıldı.")
+                return
+
+        # B) Kare sayısı okunamıyorsa zaman tabanlı oku + aynı kareleri filtrele
+        video_fps = 30.0
+        if mod == "tum":
+            adim_us = int(1_000_000 / video_fps)
+        elif mod == "fps":
+            adim_us = int(1_000_000 / max(0.1, float(deger)))
+        elif mod == "saniye":
+            adim_us = int(max(0.1, float(deger)) * 1_000_000)
+        else:
+            adim_us = int((1_000_000 / video_fps) * max(1, int(round(float(deger)))))
+
+        toplam_us = sure_ms * 1000
+        log_cb(f"Zaman tabanlı çözücü aktif | Süre: {sure_ms/1000:.1f} sn...")
+
+        su_an_us = 0
+        onceki_kucuk = None
+        OPTION_CLOSEST = 3
+
+        while su_an_us <= toplam_us:
+            bmp = retriever.getFrameAtTime(su_an_us, OPTION_CLOSEST)
+            if bmp is not None:
+                # Hızlı tekrar kontrolü için 32x32 küçük parmak izi karşılaştırması
+                kucuk = bmp.createScaledBitmap(bmp, 32, 32, False)
+                ayni_kare = False
+                if onceki_kucuk is not None and kucuk.sameAs(onceki_kucuk):
+                    ayni_kare = True
+
+                if not ayni_kare:
+                    hedef_dosya = os.path.join(cikis_klasoru, f"kare_{kaydedilen:04d}.png")
+                    fos = FileOutputStream(hedef_dosya)
+                    bmp.compress(CompressFormat.PNG, 100, fos)
+                    fos.flush()
+                    fos.close()
+
+                    if onceki_kucuk is not None:
+                        onceki_kucuk.recycle()
+                    onceki_kucuk = kucuk
+                    kaydedilen += 1
+                    if kaydedilen % 15 == 0:
+                        log_cb(f"{kaydedilen} kare kaydedildi...")
+                else:
+                    kucuk.recycle()
+
+                bmp.recycle()
+            su_an_us += adim_us
+
+        if onceki_kucuk is not None:
+            onceki_kucuk.recycle()
+        retriever.release()
+
+        if kaydedilen > 0:
+            log_cb(f"TAMAMLANDI! Toplam {kaydedilen} PNG karesi çıkarıldı.")
+        else:
+            log_cb("HATA: Videodan kare alınamadı.")
     except Exception as e:
         log_cb(f"Video hatası: {e}")
-    finally:
-        if player is not None:
-            player.close_player()
 
 def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kare_sayisi=8, log_cb=print):
     """Birden fazla bölgeyi kök sınırında yırtılma olmadan pürüzsüz bükerek animasyon üretir."""
