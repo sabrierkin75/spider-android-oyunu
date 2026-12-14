@@ -640,7 +640,7 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
         log_cb(f"Video hatası: {e}")
 
 def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kare_sayisi=8, log_cb=print):
-    """Birden fazla bölgeyi kök sınırında yırtılma olmadan pürüzsüz bükerek animasyon üretir."""
+    """Birden fazla bölgeyi önizlemedekiyle birebir aynı doğrulukta bükerek animasyon üretir."""
     os.makedirs(cikis_klasoru, exist_ok=True)
     img = cv2_oku_guvenli(resim_yolu, cv2.IMREAD_UNCHANGED)
     if img is None:
@@ -669,29 +669,55 @@ def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kar
         t_harita = np.zeros((h, w), dtype=np.float32)
         roi_y, roi_x = np.indices((bh, bw), dtype=np.float32)
         kok = ayar["kok_yonu"]
+        kok_cizgi = ayar.get("kok_cizgi", [])
 
-        if kok == "sol":
-            t = roi_x / float(bw - 1)
-        elif kok == "sag":
-            t = 1.0 - (roi_x / float(bw - 1))
-        elif kok == "ust":
-            t = roi_y / float(bh - 1)
+        if kok == "elle" and kok_cizgi and len(kok_cizgi) >= 2:
+            kok_mask = np.full((bh, bw), 255, dtype=np.uint8)
+            yerel_pts = np.array([[p[0] - bx, p[1] - by] for p in kok_cizgi], dtype=np.int32).reshape((-1, 1, 2))
+            cv2.polylines(kok_mask, [yerel_pts], isClosed=False, color=0, thickness=3)
+            mesafe = cv2.distanceTransform(kok_mask, cv2.DIST_L2, 5)
+            max_mesafe = max(1.0, float(np.max(mesafe)))
+            t = np.clip(mesafe / max_mesafe, 0.0, 1.0)
+            ramp = np.maximum(0.0, np.sin((np.pi / 2.0) * t)) ** 2.0
+            agirlik[by:by+bh, bx:bx+bw] = ramp
+
+            dx_k = abs(kok_cizgi[-1][0] - kok_cizgi[0][0])
+            dy_k = abs(kok_cizgi[-1][1] - kok_cizgi[0][1])
+            oto_eksen = "sol" if dy_k >= dx_k else "ust"
         else:
-            t = 1.0 - (roi_y / float(bh - 1))
+            if kok == "sol":
+                t = roi_x / float(bw - 1)
+            elif kok == "sag":
+                t = 1.0 - (roi_x / float(bw - 1))
+            elif kok == "ust":
+                t = roi_y / float(bh - 1)
+            else:
+                t = 1.0 - (roi_y / float(bh - 1))
 
-        ramp = np.maximum(0.0, np.sin((np.pi / 2.0) * t)) ** 2.2
-        kenar_x = (np.maximum(0.0, np.sin(np.pi * (roi_x / float(bw - 1)))) ** 0.7) if kok in ("ust", "alt") else 1.0
-        kenar_y = (np.maximum(0.0, np.sin(np.pi * (roi_y / float(bh - 1)))) ** 0.7) if kok in ("sol", "sag") else 1.0
+            ramp = np.maximum(0.0, np.sin((np.pi / 2.0) * t)) ** 2.2
+            kenar_x = (np.maximum(0.0, np.sin(np.pi * (roi_x / float(bw - 1)))) ** 0.7) if kok in ("ust", "alt") else 1.0
+            kenar_y = (np.maximum(0.0, np.sin(np.pi * (roi_y / float(bh - 1)))) ** 0.7) if kok in ("sol", "sag") else 1.0
+            agirlik[by:by+bh, bx:bx+bw] = ramp * kenar_x * kenar_y
+            oto_eksen = kok
 
-        agirlik[by:by+bh, bx:bx+bw] = ramp * kenar_x * kenar_y
         agirlik = cv2.GaussianBlur(agirlik, (31, 31), 0)
+
+        # Serbest çizim yapıldıysa ağırlık haritasını kesin olarak kement sınırıyla kes
+        noktalar = ayar.get("noktalar", [])
+        if noktalar and len(noktalar) >= 3:
+            poligon_maske = np.zeros((h, w), dtype=np.float32)
+            pts = np.array(noktalar, dtype=np.int32).reshape((-1, 1, 2))
+            cv2.fillPoly(poligon_maske, [pts], 1.0)
+            poligon_maske = cv2.GaussianBlur(poligon_maske, (11, 11), 0)
+            agirlik = agirlik * poligon_maske
+
         t_harita[by:by+bh, bx:bx+bw] = t
 
         hazir_bolgeler.append({
             "agirlik": agirlik,
             "t_harita": t_harita,
             "hareket_tipi": ayar["hareket_tipi"],
-            "kok_yonu": kok,
+            "kok_yonu": oto_eksen,
             "genlik_px": ayar["genlik_px"],
             "faz_farki": ayar.get("faz_farki", 0.0),
             "dalga_sayisi": ayar.get("dalga_sayisi", 1.0)
@@ -743,10 +769,12 @@ def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kar
                     map_x -= agirlik * (sinyal * genlik)
                     map_y += agirlik * (sinyal2 * uzama_genlik)
 
+        # Önizleme ile birebir aynı şeffaf sınır modu (BORDER_CONSTANT)
         yeni_kare = cv2.remap(
             img, map_x, map_y,
             interpolation=cv2.INTER_CUBIC,
-            borderMode=cv2.BORDER_REPLICATE
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=(0, 0, 0, 0)
         )
 
         cikis_yolu = os.path.join(cikis_klasoru, f"{dosya_adi}_anim_{i}.png")
@@ -780,3 +808,146 @@ def tek_kare_kaydir_ve_kaydet(resim_yolu, kayit_yolu, dx, dy, aci_derece=0.0):
     )
     os.makedirs(os.path.dirname(kayit_yolu), exist_ok=True)
     return cv2_yaz_guvenli(kayit_yolu, sonuc)
+
+def coklu_bolgesel_animasyon_onizleme_uret(resim_yolu, bolge_ayarlari, kare_sayisi=8):
+    """Diske yazmadan doğrudan canlı önizleme oynatıcısı için RGBA kare listesi üretir."""
+    img = cv2_oku_guvenli(resim_yolu, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return []
+
+    if img.ndim == 2:
+        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+    elif img.ndim == 3 and img.shape[2] == 3:
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+
+    h, w = img.shape[:2]
+    # Önizleme hızı için çok büyük görselleri orantılı küçült
+    max_boyut = 512
+    if max(h, w) > max_boyut:
+        olcek = max_boyut / float(max(h, w))
+        yeni_w, yeni_h = max(16, int(w * olcek)), max(16, int(h * olcek))
+        img = cv2.resize(img, (yeni_w, yeni_h), interpolation=cv2.INTER_AREA)
+    else:
+        olcek = 1.0
+        yeni_w, yeni_h = w, h
+
+    grid_y, grid_x = np.indices((yeni_h, yeni_w), dtype=np.float32)
+
+    hazir_bolgeler = []
+    for ayar in bolge_ayarlari:
+        bx, by, bw, bh = [int(v * olcek) for v in ayar["rect"]]
+        bx = max(0, min(yeni_w - 1, bx))
+        by = max(0, min(yeni_h - 1, by))
+        bw = min(yeni_w - bx, bw)
+        bh = min(yeni_h - by, bh)
+        if bw <= 1 or bh <= 1:
+            continue
+
+        agirlik = np.zeros((yeni_h, yeni_w), dtype=np.float32)
+        t_harita = np.zeros((yeni_h, yeni_w), dtype=np.float32)
+        roi_y, roi_x = np.indices((bh, bw), dtype=np.float32)
+        kok = ayar["kok_yonu"]
+        kok_cizgi = ayar.get("kok_cizgi", [])
+
+        if kok == "elle" and kok_cizgi and len(kok_cizgi) >= 2:
+            kok_mask = np.full((bh, bw), 255, dtype=np.uint8)
+            yerel_pts = np.array([[int(p[0] * olcek) - bx, int(p[1] * olcek) - by] for p in kok_cizgi], dtype=np.int32).reshape((-1, 1, 2))
+            cv2.polylines(kok_mask, [yerel_pts], isClosed=False, color=0, thickness=3)
+            mesafe = cv2.distanceTransform(kok_mask, cv2.DIST_L2, 5)
+            max_mesafe = max(1.0, float(np.max(mesafe)))
+            t = np.clip(mesafe / max_mesafe, 0.0, 1.0)
+            ramp = np.maximum(0.0, np.sin((np.pi / 2.0) * t)) ** 2.0
+            agirlik[by:by+bh, bx:bx+bw] = ramp
+
+            dx_k = abs(kok_cizgi[-1][0] - kok_cizgi[0][0])
+            dy_k = abs(kok_cizgi[-1][1] - kok_cizgi[0][1])
+            oto_eksen = "sol" if dy_k >= dx_k else "ust"
+        else:
+            if kok == "sol":
+                t = roi_x / float(bw - 1)
+            elif kok == "sag":
+                t = 1.0 - (roi_x / float(bw - 1))
+            elif kok == "ust":
+                t = roi_y / float(bh - 1)
+            else:
+                t = 1.0 - (roi_y / float(bh - 1))
+
+            ramp = np.maximum(0.0, np.sin((np.pi / 2.0) * t)) ** 2.2
+            kenar_x = (np.maximum(0.0, np.sin(np.pi * (roi_x / float(bw - 1)))) ** 0.7) if kok in ("ust", "alt") else 1.0
+            kenar_y = (np.maximum(0.0, np.sin(np.pi * (roi_y / float(bh - 1)))) ** 0.7) if kok in ("sol", "sag") else 1.0
+            agirlik[by:by+bh, bx:bx+bw] = ramp * kenar_x * kenar_y
+            oto_eksen = kok
+
+        noktalar = ayar.get("noktalar", [])
+        if noktalar and len(noktalar) >= 3:
+            poligon_maske = np.zeros((yeni_h, yeni_w), dtype=np.float32)
+            pts = np.array([[int(p[0] * olcek), int(p[1] * olcek)] for p in noktalar], dtype=np.int32).reshape((-1, 1, 2))
+            cv2.fillPoly(poligon_maske, [pts], 1.0)
+            agirlik = agirlik * poligon_maske
+
+        blur_boy = max(5, int(31 * olcek) | 1)
+        agirlik = cv2.GaussianBlur(agirlik, (blur_boy, blur_boy), 0)
+        t_harita[by:by+bh, bx:bx+bw] = t
+
+        hazir_bolgeler.append({
+            "agirlik": agirlik,
+            "t_harita": t_harita,
+            "hareket_tipi": ayar["hareket_tipi"],
+            "kok_yonu": oto_eksen,
+            "genlik_px": ayar["genlik_px"] * olcek,
+            "faz_farki": ayar.get("faz_farki", 0.0),
+            "dalga_sayisi": ayar.get("dalga_sayisi", 1.0)
+        })
+
+    kareler_rgba = []
+    for i in range(kare_sayisi):
+        temel_faz = (2.0 * math.pi * i) / kare_sayisi
+        map_x = grid_x.copy()
+        map_y = grid_y.copy()
+
+        for b in hazir_bolgeler:
+            faz = temel_faz + b["faz_farki"] - (b["t_harita"] * b["dalga_sayisi"] * math.pi)
+            sinyal = np.sin(faz)
+            agirlik = b["agirlik"]
+            kok = b["kok_yonu"]
+            genlik = b["genlik_px"]
+            h_tipi = b["hareket_tipi"]
+
+            if h_tipi == "1":
+                if kok in ("sol", "sag"):
+                    map_y -= agirlik * (sinyal * genlik)
+                else:
+                    map_x -= agirlik * (sinyal * genlik)
+            elif h_tipi == "2":
+                guvenli_uzama = min(genlik, 15.0 * olcek)
+                if kok == "sol":
+                    map_x -= agirlik * (sinyal * guvenli_uzama)
+                elif kok == "sag":
+                    map_x += agirlik * (sinyal * guvenli_uzama)
+                elif kok == "ust":
+                    map_y -= agirlik * (sinyal * guvenli_uzama)
+                else:
+                    map_y += agirlik * (sinyal * guvenli_uzama)
+            elif h_tipi == "3":
+                sinyal2 = np.cos(faz)
+                uzama_genlik = min(genlik * 0.18, 8.0 * olcek)
+                if kok == "sol":
+                    map_y -= agirlik * (sinyal * genlik)
+                    map_x -= agirlik * (sinyal2 * uzama_genlik)
+                elif kok == "sag":
+                    map_y -= agirlik * (sinyal * genlik)
+                    map_x += agirlik * (sinyal2 * uzama_genlik)
+                elif kok == "ust":
+                    map_x -= agirlik * (sinyal * genlik)
+                    map_y -= agirlik * (sinyal2 * uzama_genlik)
+                else:
+                    map_x -= agirlik * (sinyal * genlik)
+                    map_y += agirlik * (sinyal2 * uzama_genlik)
+
+        yeni_kare = cv2.remap(img, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+        rgba = cv2.cvtColor(yeni_kare, cv2.COLOR_BGRA2RGBA)
+        rgba = cv2.flip(rgba, 0)
+        kareler_rgba.append(rgba)
+
+    return kareler_rgba
+

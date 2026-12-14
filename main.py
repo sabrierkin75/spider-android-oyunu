@@ -548,6 +548,95 @@ class AyarPopup(Popup):
         if self.on_baslat:
             self.on_baslat(self.degerler)
 
+class AnimasyonOnizlemePopup(Popup):
+    """Üretilen animasyon karelerini şeffaf dama tahtası üzerinde GIF gibi döngüde oynatır."""
+    def __init__(self, kareler_rgba, **kwargs):
+        super().__init__(**kwargs)
+        self.title = "Canlı Animasyon Önizleme (GIF Döngüsü)"
+        self.size_hint = (0.94, 0.85)
+        self.dokular = []
+        self.indeks = 0
+        self.hiz_secenekleri = [(0.16, "Yavaş"), (0.10, "Normal"), (0.05, "Hızlı")]
+        self.hiz_idx = 1
+        self._ev = None
+
+        for rgba in kareler_rgba:
+            h, w = rgba.shape[:2]
+            tex = Texture.create(size=(w, h), colorfmt="rgba")
+            tex.blit_buffer(rgba.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
+            self.dokular.append(tex)
+
+        ana = BoxLayout(orientation="vertical", spacing=6, padding=6)
+        self.bilgi_lbl = Label(text=f"Toplam {len(self.dokular)} kare oynatılıyor...", size_hint_y=None, height="28dp", bold=True, font_size="13sp")
+        ana.add_widget(self.bilgi_lbl)
+
+        self.tuval_kutusu = BoxLayout(size_hint_y=1)
+        with self.tuval_kutusu.canvas.before:
+            Color(1, 1, 1, 1)
+            self.dama_rect = Rectangle(pos=self.tuval_kutusu.pos, size=self.tuval_kutusu.size)
+        self.tuval_kutusu.bind(pos=self._dama_guncelle, size=self._dama_guncelle)
+
+        self.img_widget = KivyImage(allow_stretch=True, keep_ratio=True)
+        self.tuval_kutusu.add_widget(self.img_widget)
+        ana.add_widget(self.tuval_kutusu)
+
+        alt = BoxLayout(size_hint_y=None, height="44dp", spacing=6)
+        self.btn_hiz = Button(text="Hız: Normal", background_color=(0.25, 0.45, 0.70, 1))
+        btn_kapat = Button(text="Kapat (Ayarlara Dön)", background_color=(0.75, 0.25, 0.25, 1), bold=True)
+
+        self.btn_hiz.bind(on_release=self._hiz_degistir)
+        btn_kapat.bind(on_release=lambda *a: self.dismiss())
+
+        alt.add_widget(self.btn_hiz)
+        alt.add_widget(btn_kapat)
+        ana.add_widget(alt)
+
+        self.content = ana
+        if self.dokular:
+            self.img_widget.texture = self.dokular[0]
+            self._oynatmayi_baslat()
+
+    def _dama_guncelle(self, inst, val):
+        self.dama_rect.pos = inst.pos
+        self.dama_rect.size = inst.size
+        try:
+            yy, xx = np.indices((64, 64))
+            desen = ((xx // 8) + (yy // 8)) % 2
+            doku_arr = np.where(desen[:, :, None] == 0, 210, 155).astype(np.uint8)
+            doku_rgb = np.repeat(doku_arr, 3, axis=2)
+
+            tex = Texture.create(size=(64, 64), colorfmt="rgb")
+            tex.wrap = "repeat"
+            tex.blit_buffer(doku_rgb.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
+            self.dama_rect.texture = tex
+            self.dama_rect.tex_coords = (0, 0, max(1, inst.width / 64.0), 0, max(1, inst.width / 64.0), max(1, inst.height / 64.0), 0, max(1, inst.height / 64.0))
+        except Exception:
+            pass
+
+    def _oynatmayi_baslat(self):
+        if self._ev:
+            self._ev.cancel()
+        sure, _ = self.hiz_secenekleri[self.hiz_idx]
+        self._ev = Clock.schedule_interval(self._sonraki_kare, sure)
+
+    def _sonraki_kare(self, dt):
+        if not self.dokular:
+            return
+        self.indeks = (self.indeks + 1) % len(self.dokular)
+        self.img_widget.texture = self.dokular[self.indeks]
+        self.bilgi_lbl.text = f"Kare: {self.indeks + 1} / {len(self.dokular)}"
+
+    def _hiz_degistir(self, *a):
+        self.hiz_idx = (self.hiz_idx + 1) % len(self.hiz_secenekleri)
+        _, ad = self.hiz_secenekleri[self.hiz_idx]
+        self.btn_hiz.text = f"Hız: {ad}"
+        self._oynatmayi_baslat()
+
+    def on_dismiss(self):
+        if self._ev:
+            self._ev.cancel()
+        super().on_dismiss()
+
 class MedyaStudyosuApp(App):
     def build(self):
         self.title = "Medya Stüdyosu"
@@ -976,11 +1065,18 @@ class MedyaStudyosuApp(App):
             {"id": "kare_sayisi", "tip": "metin", "etiket": "Toplam Kare:", "varsayilan": "8"},
             {"id": "cikti", "tip": "metin", "etiket": "Klasör Adı:", "varsayilan": ""},
         ]
-        for idx, rect in enumerate(bolgeler, 1):
+        for idx, b_veri in enumerate(bolgeler, 1):
             ton = bolge_satir_renkleri[(idx - 1) % len(bolge_satir_renkleri)]
+            elle_kok_var = len(b_veri.get("kok_cizgi", [])) >= 2
+
+            alanlar.append(
+                {"id": f"tip_{idx}", "tip": "secim", "etiket": f"#{idx} Hareket:", "secenekler": ["3-Kombine Yüzme", "1-Salınım/Dalga", "2-Uzama/Kısalma"], "renk_tonu": ton}
+            )
+            if not elle_kok_var:
+                alanlar.append(
+                    {"id": f"kok_{idx}", "tip": "secim", "etiket": f"#{idx} Sabit Kök:", "secenekler": ["1-Sol Sabit", "2-Sağ Sabit", "3-Üst Sabit", "4-Alt Sabit"], "renk_tonu": ton}
+                )
             alanlar.extend([
-                {"id": f"tip_{idx}", "tip": "secim", "etiket": f"#{idx} Hareket:", "secenekler": ["3-Kombine Yüzme", "1-Salınım/Dalga", "2-Uzama/Kısalma"], "renk_tonu": ton},
-                {"id": f"kok_{idx}", "tip": "secim", "etiket": f"#{idx} Sabit Kök:", "secenekler": ["1-Sol Sabit", "2-Sağ Sabit", "3-Üst Sabit", "4-Alt Sabit"], "renk_tonu": ton},
                 {"id": f"genlik_{idx}", "tip": "metin", "etiket": f"#{idx} Esneme (px):", "varsayilan": "20", "renk_tonu": ton},
                 {"id": f"dalga_{idx}", "tip": "secim", "etiket": f"#{idx} Kıvrım:", "secenekler": ["1-Hafif Kıvrım", "0-Düz Salınım", "2-S-Dalga"], "renk_tonu": ton},
             ])
@@ -989,20 +1085,27 @@ class MedyaStudyosuApp(App):
                     {"id": f"zit_{idx}", "tip": "secim", "etiket": f"#{idx} Yön Fazı:", "secenekler": ["Aynı Yön", "Ters (Zıt) Yön"], "renk_tonu": ton}
                 )
 
-        def baslat(d):
+        def ayar_sozlugu_topla(kaynak_dict):
             import math
             kok_map = {"1": "sol", "2": "sag", "3": "ust", "4": "alt"}
-            bolge_ayarlari = []
-            for idx, rect in enumerate(bolgeler, 1):
-                bolge_ayarlari.append({
-                    "rect": rect,
-                    "hareket_tipi": d[f"tip_{idx}"][0],
-                    "kok_yonu": kok_map.get(d[f"kok_{idx}"][0], "sol"),
-                    "genlik_px": guvenli_int(d[f"genlik_{idx}"], 20),
-                    "dalga_sayisi": float(d[f"dalga_{idx}"][0]),
-                    "faz_farki": math.pi if (idx > 1 and d.get(f"zit_{idx}", "").startswith("Ters")) else 0.0
+            liste = []
+            for idx, b_veri in enumerate(bolgeler, 1):
+                elle_kok_var = len(b_veri.get("kok_cizgi", [])) >= 2
+                kok_yonu = "elle" if elle_kok_var else kok_map.get(kaynak_dict.get(f"kok_{idx}", "1")[0], "sol")
+                liste.append({
+                    "rect": b_veri["rect"],
+                    "noktalar": b_veri.get("noktalar", []),
+                    "kok_cizgi": b_veri.get("kok_cizgi", []),
+                    "hareket_tipi": kaynak_dict[f"tip_{idx}"][0],
+                    "kok_yonu": kok_yonu,
+                    "genlik_px": guvenli_int(kaynak_dict[f"genlik_{idx}"], 20),
+                    "dalga_sayisi": float(kaynak_dict[f"dalga_{idx}"][0]),
+                    "faz_farki": math.pi if (idx > 1 and kaynak_dict.get(f"zit_{idx}", "").startswith("Ters")) else 0.0
                 })
+            return liste
 
+        def baslat(d):
+            bolge_ayarlari = ayar_sozlugu_topla(d)
             ad, _ = os.path.splitext(os.path.basename(resim_yolu))
             klasor_adi = d["cikti"] if d["cikti"] else f"{ad}_coklu_anim"
             cikis = os.path.join(os.path.dirname(resim_yolu), klasor_adi)
@@ -1012,7 +1115,27 @@ class MedyaStudyosuApp(App):
                 lambda: motor.coklu_bolgesel_animasyon_uret(resim_yolu, cikis, bolge_ayarlari, kare_sayisi, self.log)
             )
 
-        AyarPopup(f"Bölge Ayarları ({len(bolgeler)} Bölge)", alanlar, baslat).open()
+        popup = AyarPopup(f"Bölge Ayarları ({len(bolgeler)} Bölge)", alanlar, baslat)
+
+        alt_cubuk = popup.content.children[0]
+        btn_onizle = Button(text="Önizle (Oynat)", background_color=(0.20, 0.48, 0.78, 1), bold=True)
+
+        def _canli_animasyon_onizle(*a):
+            anlik_veriler = dict(popup.degerler)
+            for k, w in popup.widgetlar.items():
+                anlik_veriler[k] = w.text.strip()
+
+            bolge_ayarlari = ayar_sozlugu_topla(anlik_veriler)
+            kare_sayisi = max(2, guvenli_int(anlik_veriler.get("kare_sayisi"), 8))
+            kareler = motor.coklu_bolgesel_animasyon_onizleme_uret(resim_yolu, bolge_ayarlari, kare_sayisi)
+            if kareler:
+                AnimasyonOnizlemePopup(kareler).open()
+            else:
+                self.log("Önizleme kareleri oluşturulamadı.")
+
+        btn_onizle.bind(on_release=_canli_animasyon_onizle)
+        alt_cubuk.add_widget(btn_onizle)
+        popup.open()
 
     def menu_14_manuel_hizala(self):
         DosyaSeciciPopup(

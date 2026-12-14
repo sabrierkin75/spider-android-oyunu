@@ -389,7 +389,7 @@ class RenkSeciciPopup(Popup):
 
 
 class DokunmatikBolgeTuvali(KivyImage):
-    """Kivy içinde parmakla birden fazla dikdörtgen bölge çizip orijinal piksel koordinatlarını çıkaran tuval."""
+    """Hem dikdörtgen, hem serbest çizim hem de elle sabit kök çizgisi belirleyebilen tuval."""
     def __init__(self, pil_img, bilgi_cb=None, **kwargs):
         super().__init__(**kwargs)
         self.pil_img = ImageOps.exif_transpose(pil_img).convert("RGBA")
@@ -403,8 +403,11 @@ class DokunmatikBolgeTuvali(KivyImage):
         tex.flip_vertical()
         self.texture = tex
 
+        self.secim_modu = "serbest"  # "serbest", "kutu", "kok"
         self.bolgeler = []
         self.aktif_kutu = None
+        self.aktif_noktalar = []
+        self.aktif_kok = []
         self.renkler = [
             (0.0, 0.9, 0.46),
             (0.0, 0.69, 1.0),
@@ -413,6 +416,7 @@ class DokunmatikBolgeTuvali(KivyImage):
             (0.88, 0.25, 0.98),
         ]
         self.bind(pos=self._ciz, size=self._ciz)
+
     def _ekrandan_resme(self, pos):
         nw, nh = self.norm_image_size
         if nw <= 0 or nh <= 0:
@@ -422,61 +426,102 @@ class DokunmatikBolgeTuvali(KivyImage):
         rel_x = max(0.0, min(1.0, (pos[0] - img_x) / nw))
         rel_y = max(0.0, min(1.0, (pos[1] - img_y) / nh))
         pw, ph = self.pil_img.size
-        px = int(rel_x * pw)
-        py = int((1.0 - rel_y) * ph)
-        return (px, py)
+        return (int(rel_x * pw), int((1.0 - rel_y) * ph))
 
     def _resimden_ekrana(self, rx, ry):
         nw, nh = self.norm_image_size
         pw, ph = self.pil_img.size
         img_x = self.center_x - nw / 2.0
         img_y = self.center_y - nh / 2.0
-        sx = img_x + (rx / float(pw)) * nw
-        sy = img_y + (1.0 - (ry / float(ph))) * nh
-        return (sx, sy)
+        return (img_x + (rx / float(pw)) * nw, img_y + (1.0 - (ry / float(ph))) * nh)
 
     def on_touch_down(self, touch):
         if self.collide_point(*touch.pos):
             pt = self._ekrandan_resme(touch.pos)
             if pt:
-                self.aktif_kutu = [pt[0], pt[1], pt[0], pt[1]]
+                if self.secim_modu == "kutu":
+                    self.aktif_kutu = [pt[0], pt[1], pt[0], pt[1]]
+                    self.aktif_noktalar = []
+                elif self.secim_modu == "serbest":
+                    self.aktif_noktalar = [pt]
+                    self.aktif_kutu = None
+                elif self.secim_modu == "kok":
+                    self.aktif_kok = [pt]
                 self._ciz()
                 return True
         return super().on_touch_down(touch)
 
     def on_touch_move(self, touch):
-        if self.aktif_kutu is not None and self.collide_point(*touch.pos):
+        if self.collide_point(*touch.pos):
             pt = self._ekrandan_resme(touch.pos)
             if pt:
-                self.aktif_kutu[2], self.aktif_kutu[3] = pt[0], pt[1]
-                self._ciz()
-                return True
+                if self.secim_modu == "kutu" and self.aktif_kutu is not None:
+                    self.aktif_kutu[2], self.aktif_kutu[3] = pt[0], pt[1]
+                    self._ciz()
+                    return True
+                elif self.secim_modu == "serbest" and self.aktif_noktalar:
+                    if abs(pt[0] - self.aktif_noktalar[-1][0]) > 2 or abs(pt[1] - self.aktif_noktalar[-1][1]) > 2:
+                        self.aktif_noktalar.append(pt)
+                        self._ciz()
+                    return True
+                elif self.secim_modu == "kok" and self.aktif_kok:
+                    if abs(pt[0] - self.aktif_kok[-1][0]) > 2 or abs(pt[1] - self.aktif_kok[-1][1]) > 2:
+                        self.aktif_kok.append(pt)
+                        self._ciz()
+                    return True
         return super().on_touch_move(touch)
 
     def on_touch_up(self, touch):
-        if self.aktif_kutu is not None:
+        if self.aktif_kutu is not None or self.aktif_noktalar or self.aktif_kok:
+            # Eğer henüz eklenmemiş aktif bir kutu/serbest bölge varsa, çizilen sabit kökü ona sakla
+            if self.secim_modu == "kok" and len(self.aktif_kok) >= 2:
+                if not self.aktif_kutu and not self.aktif_noktalar and self.bolgeler:
+                    self.bolgeler[-1]["kok_cizgi"] = list(self.aktif_kok)
+                    self.aktif_kok = []
+                    if self.bilgi_cb:
+                        self.bilgi_cb(f"#{len(self.bolgeler)} Bölgeye elle sabit kenar atandı!")
+                elif self.bilgi_cb:
+                    self.bilgi_cb("Sabit kenar çizildi. Şimdi '+ BÖLGE EKLE'ye basın.")
             self._ciz()
             return True
         return super().on_touch_up(touch)
 
     def bolge_ekle(self):
-        if not self.aktif_kutu:
+        kok_verisi = list(self.aktif_kok) if len(self.aktif_kok) >= 2 else []
+        if self.aktif_kutu:
+            x1, y1, x2, y2 = self.aktif_kutu
+            rx, ry = min(x1, x2), min(y1, y2)
+            rw, rh = abs(x2 - x1), abs(y2 - y1)
+            if rw < 5 or rh < 5:
+                return False
+            self.bolgeler.append({"tip": "kutu", "rect": (rx, ry, rw, rh), "noktalar": [], "kok_cizgi": kok_verisi})
+            self.aktif_kutu = None
+            self.aktif_kok = []
+        elif len(self.aktif_noktalar) >= 3:
+            xs = [p[0] for p in self.aktif_noktalar]
+            ys = [p[1] for p in self.aktif_noktalar]
+            rx, ry = min(xs), min(ys)
+            rw, rh = max(xs) - rx, max(ys) - ry
+            if rw < 5 or rh < 5:
+                return False
+            self.bolgeler.append({"tip": "serbest", "rect": (rx, ry, rw, rh), "noktalar": list(self.aktif_noktalar), "kok_cizgi": kok_verisi})
+            self.aktif_noktalar = []
+            self.aktif_kok = []
+        else:
             return False
-        x1, y1, x2, y2 = self.aktif_kutu
-        rx, ry = min(x1, x2), min(y1, y2)
-        rw, rh = abs(x2 - x1), abs(y2 - y1)
-        if rw < 5 or rh < 5:
-            return False
-        self.bolgeler.append((rx, ry, rw, rh))
-        self.aktif_kutu = None
+
         self._ciz()
+        durum = " (Elle Sabit Kenarlı)" if kok_verisi else ""
         if self.bilgi_cb:
-            self.bilgi_cb(f"Kayıtlı Bölge: {len(self.bolgeler)} adet")
+            self.bilgi_cb(f"Kayıtlı Bölge: {len(self.bolgeler)} adet{durum}")
         return True
 
     def son_sil(self):
-        if self.aktif_kutu is not None:
+        if self.aktif_kok:
+            self.aktif_kok = []
+        elif self.aktif_kutu is not None or self.aktif_noktalar:
             self.aktif_kutu = None
+            self.aktif_noktalar = []
         elif self.bolgeler:
             self.bolgeler.pop()
         self._ciz()
@@ -490,15 +535,34 @@ class DokunmatikBolgeTuvali(KivyImage):
     def _ciz(self, *args):
         self.canvas.after.clear()
         with self.canvas.after:
-            for idx, (rx, ry, rw, rh) in enumerate(self.bolgeler):
-                r, g, b = self.renkler[idx % len(self.renkler)]
-                p1 = self._resimden_ekrana(rx, ry + rh)
-                p2 = self._resimden_ekrana(rx + rw, ry)
-                w_ekran, h_ekran = p2[0] - p1[0], p2[1] - p1[1]
-                Color(r, g, b, 0.25)
-                Rectangle(pos=p1, size=(w_ekran, h_ekran))
-                Color(r, g, b, 1.0)
-                Line(rectangle=(p1[0], p1[1], w_ekran, h_ekran), width=2)
+            for idx, b in enumerate(self.bolgeler):
+                r, g, b_col = self.renkler[idx % len(self.renkler)]
+                if b["tip"] == "kutu":
+                    rx, ry, rw, rh = b["rect"]
+                    p1 = self._resimden_ekrana(rx, ry + rh)
+                    p2 = self._resimden_ekrana(rx + rw, ry)
+                    w_ekran, h_ekran = p2[0] - p1[0], p2[1] - p1[1]
+                    Color(r, g, b_col, 0.25)
+                    Rectangle(pos=p1, size=(w_ekran, h_ekran))
+                    Color(r, g, b_col, 1.0)
+                    Line(rectangle=(p1[0], p1[1], w_ekran, h_ekran), width=2)
+                else:
+                    pts = []
+                    for px, py in b["noktalar"]:
+                        sx, sy = self._resimden_ekrana(px, py)
+                        pts.extend([sx, sy])
+                    if len(pts) >= 6:
+                        Color(r, g, b_col, 1.0)
+                        Line(points=pts, close=True, width=2.2)
+
+                if b.get("kok_cizgi"):
+                    k_pts = []
+                    for kx, ky in b["kok_cizgi"]:
+                        sx, sy = self._resimden_ekrana(kx, ky)
+                        k_pts.extend([sx, sy])
+                    if len(k_pts) >= 4:
+                        Color(1.0, 0.18, 0.18, 1.0)
+                        Line(points=k_pts, width=3.5)
 
             if self.aktif_kutu:
                 x1, y1, x2, y2 = self.aktif_kutu
@@ -507,25 +571,40 @@ class DokunmatikBolgeTuvali(KivyImage):
                 if rw > 2 and rh > 2:
                     p1 = self._resimden_ekrana(rx, ry + rh)
                     p2 = self._resimden_ekrana(rx + rw, ry)
-                    w_ekran, h_ekran = p2[0] - p1[0], p2[1] - p1[1]
                     Color(1, 1, 1, 0.25)
-                    Rectangle(pos=p1, size=(w_ekran, h_ekran))
+                    Rectangle(pos=p1, size=(p2[0] - p1[0], p2[1] - p1[1]))
                     Color(1, 1, 1, 1.0)
-                    Line(rectangle=(p1[0], p1[1], w_ekran, h_ekran), width=1.8)
+                    Line(rectangle=(p1[0], p1[1], p2[0] - p1[0], p2[1] - p1[1]), width=1.8)
+
+            if len(self.aktif_noktalar) >= 2:
+                pts = []
+                for px, py in self.aktif_noktalar:
+                    sx, sy = self._resimden_ekrana(px, py)
+                    pts.extend([sx, sy])
+                Color(1, 1, 1, 1.0)
+                Line(points=pts, close=True, width=1.8)
+
+            if len(self.aktif_kok) >= 2:
+                k_pts = []
+                for kx, ky in self.aktif_kok:
+                    sx, sy = self._resimden_ekrana(kx, ky)
+                    k_pts.extend([sx, sy])
+                Color(1.0, 0.18, 0.18, 1.0)
+                Line(points=k_pts, width=3.5)
 
 
 class CokluBolgeSeciciPopup(Popup):
-    """Resim üzerinde parmakla çoklu bölge seçtiren pencere."""
+    """Resim üzerinde serbest çizim, kutu ve elle sabit kök çizgisi belirleten pencere."""
     def __init__(self, resim_yolu, on_tamam=None, **kwargs):
         super().__init__(**kwargs)
-        self.title = "Hareketli Bölgeleri Seçin"
+        self.title = "Hareketli Bölgeleri & Sabit Kökü Seçin"
         self.size_hint = (0.96, 0.94)
         self.on_tamam = on_tamam
 
         ana = BoxLayout(orientation="vertical", spacing=6, padding=6)
         self.bilgi_lbl = Label(
-            text="Parmağınızla 1. bölgeyi çizin ve 'Bölge Ekle'ye basın.",
-            size_hint_y=None, height="34dp", font_size="13sp", halign="center"
+            text="Bölgeyi çizin, isterseniz 'Sabit Kök' seçip sabit kenarı çizin.",
+            size_hint_y=None, height="32dp", font_size="12sp", halign="center"
         )
         self.bilgi_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 10, None)))
         ana.add_widget(self.bilgi_lbl)
@@ -534,16 +613,21 @@ class CokluBolgeSeciciPopup(Popup):
         self.tuval = DokunmatikBolgeTuvali(pil_img, bilgi_cb=lambda m: setattr(self.bilgi_lbl, "text", m))
         ana.add_widget(self.tuval)
 
-        orta = BoxLayout(size_hint_y=None, height="44dp", spacing=6)
-        btn_ekle = Button(text="+ BÖLGE EKLE", background_color=(0.9, 0.45, 0.1, 1), bold=True)
-        btn_sil = Button(text="Sonunu Sil", size_hint_x=0.45, background_color=(0.75, 0.2, 0.2, 1))
+        orta = BoxLayout(size_hint_y=None, height="42dp", spacing=5)
+        self.btn_mod = Button(text="Mod: Serbest Çizim", size_hint_x=0.40, background_color=(0.22, 0.45, 0.72, 1), font_size="11.5sp", bold=True)
+        btn_ekle = Button(text="+ BÖLGE EKLE", size_hint_x=0.38, background_color=(0.9, 0.45, 0.1, 1), font_size="11.5sp", bold=True)
+        btn_sil = Button(text="Sil", size_hint_x=0.22, background_color=(0.75, 0.2, 0.2, 1), font_size="12sp")
+
+        self.btn_mod.bind(on_release=self._mod_degistir)
         btn_ekle.bind(on_release=lambda *a: self.tuval.bolge_ekle())
         btn_sil.bind(on_release=lambda *a: self.tuval.son_sil())
+
+        orta.add_widget(self.btn_mod)
         orta.add_widget(btn_ekle)
         orta.add_widget(btn_sil)
         ana.add_widget(orta)
 
-        alt = BoxLayout(size_hint_y=None, height="46dp", spacing=6)
+        alt = BoxLayout(size_hint_y=None, height="44dp", spacing=6)
         btn_iptal = Button(text="İptal", background_color=(0.6, 0.2, 0.2, 1))
         btn_ok = Button(text="SEÇİMİ TAMAMLA", background_color=(0.15, 0.65, 0.3, 1), bold=True)
         btn_iptal.bind(on_release=lambda *a: self.dismiss())
@@ -554,6 +638,20 @@ class CokluBolgeSeciciPopup(Popup):
 
         self.content = ana
 
+    def _mod_degistir(self, *a):
+        if self.tuval.secim_modu == "serbest":
+            self.tuval.secim_modu = "kutu"
+            self.btn_mod.text = "Mod: Kutu (Köşeli)"
+            self.btn_mod.background_color = (0.35, 0.35, 0.55, 1)
+        elif self.tuval.secim_modu == "kutu":
+            self.tuval.secim_modu = "kok"
+            self.btn_mod.text = "Mod: Sabit Kök Çiz"
+            self.btn_mod.background_color = (0.82, 0.20, 0.22, 1)
+        else:
+            self.tuval.secim_modu = "serbest"
+            self.btn_mod.text = "Mod: Serbest Çizim"
+            self.btn_mod.background_color = (0.22, 0.45, 0.72, 1)
+
     def _bitir(self, *args):
         secilenler = self.tuval.tum_bolgeleri_al()
         if not secilenler:
@@ -562,7 +660,6 @@ class CokluBolgeSeciciPopup(Popup):
         self.dismiss()
         if self.on_tamam:
             self.on_tamam(secilenler)
-
 
 class HizalamaTuvali(Widget):
     """Sanal ızgara, merkez artısı, hayalet katman ve döndürme/kaydırma destekli hizalama tuvali."""
