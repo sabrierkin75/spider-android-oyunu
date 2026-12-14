@@ -62,6 +62,71 @@ def _kenar_hare_temizle(bgr, alpha, hedef_rgb=None, tiras_px=1):
     return temiz_bgr, yeni_alpha
 
 
+def resim_parlayan_nesne_seffaf_yap(dosya_yolu, kayit_klasoru, esik=35, yumusatma=45, log_cb=print, tiras_px=1):
+    """Karanlık zeminde parlayan (biyolüminesans) nesneleri ince damarları koruyarak şeffaflaştırır."""
+    try:
+        resim = cv2_oku_guvenli(dosya_yolu, cv2.IMREAD_UNCHANGED)
+        if resim is None:
+            return False
+
+        if resim.ndim == 2:
+            bgr = cv2.cvtColor(resim, cv2.COLOR_GRAY2BGR)
+        elif resim.ndim == 3 and resim.shape[-1] == 4:
+            bgr = resim[:, :, :3]
+        else:
+            bgr = resim
+
+        b, g, r = cv2.split(bgr.astype(np.float32))
+
+        # 1. Mavi baskınlığı ve parlaklık haritası
+        mavi_baskinlik = np.clip(b - np.maximum(r, g * 0.85), 0, 255)
+        parlaklik = np.max(bgr.astype(np.float32), axis=2)
+        ham_alfa = np.maximum(mavi_baskinlik * 1.4, parlaklik * 0.75)
+
+        bolen = max(1.0, (255.0 - float(esik) - float(yumusatma)))
+        alfa = (ham_alfa - float(esik)) * (255.0 / bolen)
+        alfa = np.clip(alfa, 0, 255).astype(np.uint8)
+
+        # 2. Kontur ve kapalı alan koruması (arka plan lekelerini siler, yüzgeci gövdeye bağlar)
+        _, ikili_maske = cv2.threshold(alfa, 25, 255, cv2.THRESH_BINARY)
+        cekirdek_bagla = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+        birlesik_maske = cv2.morphologyEx(ikili_maske, cv2.MORPH_CLOSE, cekirdek_bagla)
+
+        konturlar, _ = cv2.findContours(birlesik_maske, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if konturlar:
+            en_buyuk_kontur = max(konturlar, key=cv2.contourArea)
+            guvenli_alan = np.zeros_like(alfa)
+            cv2.drawContours(guvenli_alan, [en_buyuk_kontur], -1, 255, thickness=cv2.FILLED)
+
+            cekirdek_genislet = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+            guvenli_alan = cv2.dilate(guvenli_alan, cekirdek_genislet, iterations=1)
+            guvenli_alan = cv2.GaussianBlur(guvenli_alan, (15, 15), 0)
+            alfa = cv2.bitwise_and(alfa, guvenli_alan)
+
+        # 3. Akıllı kenar tıraşlama (ince yüzgeç damarlarını korur, sadece kalın gövde kenarını tıraşlar)
+        adim = max(0, int(tiras_px))
+        if adim > 0:
+            _, kati_maske = cv2.threshold(alfa, 140, 255, cv2.THRESH_BINARY)
+            koruma_cekirdek = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+            kalin_govde = cv2.morphologyEx(kati_maske, cv2.MORPH_OPEN, koruma_cekirdek)
+            kalin_govde = cv2.dilate(kalin_govde, koruma_cekirdek, iterations=1)
+
+            boyut = adim * 2 + 1
+            cekirdek_tiras = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (boyut, boyut))
+            tirasli_alfa = cv2.erode(alfa, cekirdek_tiras, iterations=1)
+            alfa = np.where(kalin_govde > 0, tirasli_alfa, alfa).astype(np.uint8)
+
+        alfa = cv2.GaussianBlur(alfa, (3, 3), 0)
+        son_resim = cv2.merge([bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2], alfa])
+
+        dosya_adi, _ = os.path.splitext(os.path.basename(dosya_yolu))
+        cv2_yaz_guvenli(os.path.join(kayit_klasoru, f"{dosya_adi}_seffaf.png"), son_resim)
+        log_cb(f" — Parlayan Nesne Şeffaflaştırıldı: {os.path.basename(dosya_yolu)}")
+        return True
+    except Exception as e:
+        log_cb(f" — Hata ({os.path.basename(dosya_yolu)}): {e}")
+        return False
+
 def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, tolerans=30, mod="sel", log_cb=print, tiras_px=1):
     try:
         hr, hg, hb = hedef_renk
