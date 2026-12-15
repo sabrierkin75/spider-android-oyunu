@@ -6,7 +6,7 @@ package.domain = org.sabrierkin
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json
 # Proje dizininde setup.py algılanması için şu satırın önündeki '#' işaretini kaldırın veya ekleyin:
-#android.ignore_setup_py = True
+android.ignore_setup_py = True
 # (Büyük/küçük harf duyarlılığı veya alt klasör kaçırma riskini bitirir)
 source.include_patterns = anims/*, anims/**/*
 icon.filename = %(source.dir)s/spider.png
