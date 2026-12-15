@@ -13,7 +13,7 @@ icon.filename = %(source.dir)s/spider.png
 version = 1.4.0
 requirements = python3,kivy==2.3.0,pyjnius,android
 
-orientation = portrait
+orientation = portrait,landscape
 fullscreen = 1
 android.archs = armeabi-v7a
 android.allow_backup = True
