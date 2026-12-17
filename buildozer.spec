@@ -10,12 +10,12 @@ android.ignore_setup_py = True
 # (Büyük/küçük harf duyarlılığı veya alt klasör kaçırma riskini bitirir)
 source.include_patterns = anims/*, anims/**/*
 icon.filename = %(source.dir)s/spider.png
-version = 1.4.0
+version = 1.4.4
 requirements = python3,kivy==2.3.0,pyjnius,android
 
 orientation = portrait,landscape
 fullscreen = 1
-android.archs = arm64-v8a
+android.archs = armeabi-v7a
 android.allow_backup = True
 android.api = 33
 android.minapi = 21
