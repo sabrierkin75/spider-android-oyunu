@@ -1620,7 +1620,7 @@ class CreatureOverlayApp(App):
                         Rectangle(pos=(sp["x"] - thick / 2, sp["y"] - sz / 2), size=(thick, sz))
                         PopMatrix()
 
-        # --- SANAL KUMANDA EL İMLECİ ---
+        # --- SANAL KUMANDA EL İMLECİ (PNG EL & YUMRUK DESTEKLİ) ---
         self.cursor_layer.canvas.clear()
         if not self.ui_visible:
             s = max(1.4, min(self.SCREEN_WIDTH, self.SCREEN_HEIGHT) / 600.0)
@@ -1640,31 +1640,38 @@ class CreatureOverlayApp(App):
                 grabbed_s.y = self.cursor_y - grabbed_s.size / 2
                 grabbed_s.finalize_transforms(None)
 
-            cx, cy = self.cursor_x, self.cursor_y
-            with self.cursor_layer.canvas:
-                Color(0.05, 0.05, 0.05, 0.95)
-                RoundedRectangle(pos=(cx - 11 * s, cy - 44 * s), size=(21 * s, 11 * s), radius=[4 * s])
-                RoundedRectangle(pos=(cx - 15.5 * s, cy - 37 * s), size=(29.5 * s, 29 * s), radius=[7 * s])
-                RoundedRectangle(pos=(cx - 19 * s, cy - 31 * s), size=(11 * s, 22 * s), radius=[5 * s])
-                if not is_holding:
-                    RoundedRectangle(pos=(cx - 12 * s, cy - 16 * s), size=(10 * s, 24 * s), radius=[5 * s])
-                else:
-                    RoundedRectangle(pos=(cx - 12 * s, cy - 16 * s), size=(10 * s, 13 * s), radius=[5 * s])
-                RoundedRectangle(pos=(cx - 4 * s, cy - 16 * s), size=(8 * s, 13 * s), radius=[4 * s])
-                RoundedRectangle(pos=(cx + 2 * s, cy - 17 * s), size=(8 * s, 12 * s), radius=[4 * s])
-                RoundedRectangle(pos=(cx + 8 * s, cy - 19 * s), size=(7 * s, 11 * s), radius=[3.5 * s])
+            # Dokuları bir kez belleğe yükle
+            if not hasattr(self, '_cursor_textures_loaded'):
+                self._cursor_textures_loaded = True
+                base_dir = os.path.dirname(os.path.abspath(__file__))
+                el_yol = os.path.join(base_dir, "el.png")
+                yumruk_yol = os.path.join(base_dir, "yumruk.png")
+                self._tex_el = CoreImage(el_yol).texture if os.path.exists(el_yol) else None
+                self._tex_yumruk = CoreImage(yumruk_yol).texture if os.path.exists(yumruk_yol) else None
 
-                Color(1.0, 1.0, 1.0, 1.0)
-                RoundedRectangle(pos=(cx - 9 * s, cy - 42 * s), size=(17 * s, 9 * s), radius=[3 * s])
-                RoundedRectangle(pos=(cx - 13.5 * s, cy - 35 * s), size=(25.5 * s, 25 * s), radius=[6 * s])
-                RoundedRectangle(pos=(cx - 17 * s, cy - 29 * s), size=(8 * s, 18 * s), radius=[4 * s])
-                if not is_holding:
-                    RoundedRectangle(pos=(cx - 10 * s, cy - 14 * s), size=(6 * s, 20 * s), radius=[3 * s])
+            cx, cy = self.cursor_x, self.cursor_y
+            aktif_tex = self._tex_yumruk if is_holding else self._tex_el
+
+            with self.cursor_layer.canvas:
+                if aktif_tex is not None:
+                    # İmleç boyutu ve oran korumalı çizim (İşaret parmağı ucu tam cx, cy noktasına denk gelir)
+                    imlec_h = (52 if is_holding else 68) * s
+                    oran = aktif_tex.width / float(max(1, aktif_tex.height))
+                    imlec_w = imlec_h * oran
+                    Color(1.0, 1.0, 1.0, 1.0)
+                    Rectangle(
+                        pos=(cx - imlec_w * 0.42, cy - imlec_h * (0.55 if is_holding else 0.85)),
+                        size=(imlec_w, imlec_h),
+                        texture=aktif_tex
+                    )
                 else:
-                    RoundedRectangle(pos=(cx - 10 * s, cy - 14 * s), size=(6 * s, 9 * s), radius=[3 * s])
-                RoundedRectangle(pos=(cx - 2.5 * s, cy - 14 * s), size=(5 * s, 9 * s), radius=[2.5 * s])
-                RoundedRectangle(pos=(cx + 3.5 * s, cy - 15 * s), size=(5 * s, 8 * s), radius=[2.5 * s])
-                RoundedRectangle(pos=(cx + 9.5 * s, cy - 17 * s), size=(4 * s, 7 * s), radius=[2 * s])
+                    # Yedek vektör el çizimi
+                    Color(0.05, 0.05, 0.05, 0.95)
+                    RoundedRectangle(pos=(cx - 11 * s, cy - 44 * s), size=(21 * s, 11 * s), radius=[4 * s])
+                    RoundedRectangle(pos=(cx - 15.5 * s, cy - 37 * s), size=(29.5 * s, 29 * s), radius=[7 * s])
+                    Color(1.0, 1.0, 1.0, 1.0)
+                    RoundedRectangle(pos=(cx - 9 * s, cy - 42 * s), size=(17 * s, 9 * s), radius=[3 * s])
+                    RoundedRectangle(pos=(cx - 13.5 * s, cy - 35 * s), size=(25.5 * s, 25 * s), radius=[6 * s])
 
 if __name__ == '__main__':
     CreatureOverlayApp().run()
