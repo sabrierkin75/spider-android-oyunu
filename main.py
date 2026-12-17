@@ -334,46 +334,6 @@ class CreatureOverlayApp(App):
             if hasattr(self, "path_label") and self.path_label:
                 self.path_label.text = f"[color=ff4444][b]Hata: {e}[/b][/color]"
 
-    def import_settings_saf(self, instance):
-        orig_color = (0.6, 0.4, 0.2, 1)
-        target_path = self._get_active_backup_path()
-        try:
-            if not os.path.exists(target_path):
-                self._set_btn_status(instance, "Dosya Yok!", False, "Yükle", orig_color)
-                if hasattr(self, "path_label") and self.path_label:
-                    self.path_label.text = f"[color=ff4444][b]Bulunamadı: {target_path}[/b][/color]"
-                return
-            with open(target_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, dict):
-                self.settings.update(data)
-                self.animation_folders = self.get_available_animation_folders()
-                if "folder_settings" in self.settings and isinstance(self.settings["folder_settings"], dict):
-                    valid_folders = set(self.animation_folders)
-                    self.settings["folder_settings"] = {
-                        k: v for k, v in self.settings["folder_settings"].items() if k in valid_folders
-                    }
-                self.settings["current_hab_idx1"] = self.settings.get("current_hab_idx1", 0) % len(self.habitats_list)
-                self.normalize_slots_for_habitat()
-                self.save_settings()
-                self.sync_active_folder_settings()
-                self.clear_all_creatures_on_habitat_change()
-                self.update_background_image()
-                self.apply_screen_awake_status()
-                self.rebuild_ui()
-                self._set_btn_status(instance, "Yüklendi!", True, "Yükle", orig_color)
-                if hasattr(self, "path_label") and self.path_label:
-                    self.path_label.text = f"[color=45b870][b]Yüklendi: {target_path}[/b][/color]"
-        except PermissionError:
-            self._set_btn_status(instance, "İzin Gerekli!", False, "Yükle", orig_color)
-            if hasattr(self, "path_label") and self.path_label:
-                self.path_label.text = "[color=ff4444][b]Açılan ekrandan Tüm Dosyalara Erişim izni verin![/b][/color]"
-            request_all_files_access()
-        except Exception as e:
-            self._set_btn_status(instance, "Hata!", False, "Yükle", orig_color)
-            if hasattr(self, "path_label") and self.path_label:
-                self.path_label.text = f"[color=ff4444][b]Hata: {e}[/b][/color]"
-
     def get_available_animation_folders(self):
         base_dir = os.path.dirname(os.path.abspath(__file__))
         app = App.get_running_app()
@@ -767,13 +727,29 @@ class CreatureOverlayApp(App):
                 btn_import.bind(pos=_upd_io, size=_upd_io, on_press=self.import_settings_saf)
                 self.ui_layer.add_widget(btn_export); self.ui_layer.add_widget(btn_import)
 
+                # 7. Satır: Ayar Dosyası Kayıt Yolu Kutusu (Çizim Sırası Garantili)
                 self.path_label = Label(
-                    text=f"[color=ffd700]{self._get_active_backup_path()}[/color]",
-                    size_hint=(0.86, 0.036), pos_hint={'x': 0.07, 'y': cur_y - 0.042},
-                    font_size='11sp', halign='center', valign='middle', markup=True
+                    text=f"[color=aaaaaa][b]Kayıt Yeri :[/b][/color]\n[color=ffd700][b]{self._get_active_backup_path()}[/b][/color]",
+                    size_hint=(0.86, 0.052),
+                    pos_hint={'x': 0.07, 'y': cur_y - 0.058},
+                    font_size='11.5sp',
+                    halign='center',
+                    valign='middle',
+                    markup=True
                 )
-                self.path_label.bind(size=lambda s, w: setattr(s, 'text_size', (s.width - 10, s.height)))
+                self.path_label.bind(size=lambda s, w: setattr(s, 'text_size', (s.width - 16, s.height)))
+
+                def _ciz_path_arkaplan(*args):
+                    if not getattr(self, 'path_label', None):
+                        return
+                    self.path_label.canvas.before.clear()
+                    with self.path_label.canvas.before:
+                        Color(0.05, 0.05, 0.05, 0.88)
+                        RoundedRectangle(pos=self.path_label.pos, size=self.path_label.size, radius=[10])
+
+                self.path_label.bind(pos=_ciz_path_arkaplan, size=_ciz_path_arkaplan)
                 self.ui_layer.add_widget(self.path_label)
+                Clock.schedule_once(_ciz_path_arkaplan, 0.05)
 
             elif self.active_settings_tab == "types":
                 kisa_ad = target_folder.split("/")[-1].upper()
