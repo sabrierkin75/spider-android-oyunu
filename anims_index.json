@@ -23,6 +23,44 @@
             "bg_h.png",
             "bg_v.png"
         ],
+        "ASLAN": [
+            "0.png",
+            "1.png",
+            "10.png",
+            "11.png",
+            "12.png",
+            "13.png",
+            "14.png",
+            "15.png",
+            "16.png",
+            "17.png",
+            "18.png",
+            "19.png",
+            "2.png",
+            "20.png",
+            "21.png",
+            "22.png",
+            "23.png",
+            "24.png",
+            "25.png",
+            "26.png",
+            "27.png",
+            "28.png",
+            "29.png",
+            "3.png",
+            "30.png",
+            "31.png",
+            "32.png",
+            "33.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png",
+            "8.png",
+            "9.png",
+            "bg_h.png",
+            "bg_v.png"
+        ],
         "AT": [
             "0.png",
             "1.png",
@@ -304,7 +342,9 @@
             "8.png",
             "9.png",
             "bg4_h.png",
-            "bg4_v.png"
+            "bg4_v.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "KKUS": [
             "0.png",
@@ -561,44 +601,6 @@
             "9.png",
             "bg_h.png",
             "bg_v.png"
-        ],
-        "ASLAN": [
-            "0.png",
-            "1.png",
-            "10.png",
-            "11.png",
-            "12.png",
-            "13.png",
-            "14.png",
-            "15.png",
-            "16.png",
-            "17.png",
-            "18.png",
-            "19.png",
-            "2.png",
-            "20.png",
-            "21.png",
-            "22.png",
-            "23.png",
-            "24.png",
-            "25.png",
-            "26.png",
-            "27.png",
-            "28.png",
-            "29.png",
-            "3.png",
-            "30.png",
-            "31.png",
-            "32.png",
-            "33.png",
-            "4.png",
-            "5.png",
-            "6.png",
-            "7.png",
-            "8.png",
-            "9.png",
-            "bg_h.png",
-            "bg_v.png"
         ]
     },
     "hava": {
@@ -735,6 +737,26 @@
             "bg_h.png",
             "bg_v.png"
         ],
+        "127": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "202": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
         "252": [
             "0.png",
             "1.png",
@@ -765,6 +787,26 @@
             "6.png",
             "7.png"
         ],
+        "290": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "3932": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
         "444": [
             "0.png",
             "1.png",
@@ -786,6 +828,26 @@
             "7.png"
         ],
         "4731": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "5157": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "5186": [
             "0.png",
             "1.png",
             "2.png",
@@ -835,6 +897,26 @@
             "6.png",
             "7.png"
         ],
+        "693": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "764": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
         "7721": [
             "0.png",
             "1.png",
@@ -846,6 +928,56 @@
             "7.png"
         ],
         "777": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "811": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "887": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "901": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "944": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "999": [
             "0.png",
             "1.png",
             "2.png",
@@ -977,6 +1109,16 @@
             "6.png",
             "7.png"
         ],
+        "BETA": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
         "DENIZALTI": [
             "0.png",
             "1.png",
@@ -1021,6 +1163,16 @@
             "8.png",
             "9.png"
         ],
+        "DISCUSS": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
         "KBALIK": [
             "0.png",
             "1.png",
@@ -1045,6 +1197,16 @@
             "8.png",
             "9.png"
         ],
+        "KSBALIK": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
         "MELEK": [
             "0.png",
             "1.png",
@@ -1056,6 +1218,16 @@
             "7.png",
             "8.png",
             "9.png"
+        ],
+        "PALYACO": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
         ],
         "SBALIK": [
             "0.png",
@@ -1809,6 +1981,38 @@
             "bg6_v.png",
             "bg_h.png",
             "bg_v.png"
+        ],
+        "KELEBEK2": [
+            "0.png",
+            "1.png",
+            "10.png",
+            "11.png",
+            "12.png",
+            "13.png",
+            "14.png",
+            "15.png",
+            "16.png",
+            "17.png",
+            "18.png",
+            "19.png",
+            "2.png",
+            "20.png",
+            "21.png",
+            "22.png",
+            "23.png",
+            "24.png",
+            "25.png",
+            "26.png",
+            "27.png",
+            "28.png",
+            "29.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png",
+            "8.png",
+            "9.png"
         ],
         "LADYBUG": [
             "0.png",
