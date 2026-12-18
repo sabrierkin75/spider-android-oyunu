@@ -1373,3 +1373,374 @@ class SeffafSilgiPopup(Popup):
 
         self.indeks += 1
         self._kare_goster()
+
+class BoyamaTuvali(Widget):
+    """Şeffaf PNG üzerinde damlalıkla renk alma, fırçayla boyama ve kapalı boşluk doldurma tuvali."""
+    def __init__(self, renk_degisti_cb=None, **kwargs):
+        super().__init__(**kwargs)
+        self.renk_degisti_cb = renk_degisti_cb
+        self.pil_img = None
+        self.orijinal_pil = None
+        self.gecmis = []
+        self.tex = None
+        self.dama_tex = None
+        self.resim_w = 100
+        self.resim_h = 100
+
+        self.mod = "damlalik"  # "damlalik", "firca", "kova", "kaydir"
+        self.aktif_renk = (255, 0, 0, 255)
+        self.firca_yaricap = 12
+        self.zoom = 1.0
+        self.pan_x = 0.0
+        self.pan_y = 0.0
+
+        self._son_nokta = None
+        self._son_ekran_pos = None
+        self._imlec_pos = None
+        self._dama_olustur()
+        self.bind(pos=self._ciz, size=self._ciz)
+
+    def _dama_olustur(self):
+        boyut = 32
+        dama = PILImage.new("RGB", (boyut, boyut), (205, 205, 205))
+        for y in range(boyut):
+            for x in range(boyut):
+                if (x // 16 + y // 16) % 2 == 1:
+                    dama.putpixel((x, y), (145, 145, 145))
+        tex = Texture.create(size=(boyut, boyut), colorfmt="rgb")
+        tex.blit_buffer(dama.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
+        tex.wrap = 'repeat'
+        self.dama_tex = tex
+
+    def resim_yukle(self, pil_img):
+        rgba = ImageOps.exif_transpose(pil_img).convert("RGBA")
+        self.orijinal_pil = rgba.copy()
+        self.pil_img = rgba
+        self.gecmis = []
+        self.zoom = 1.0
+        self.pan_x = 0.0
+        self.pan_y = 0.0
+        self.resim_w, self.resim_h = self.pil_img.size
+        self._doku_guncelle()
+
+    def zoom_ayarla(self, yeni_zoom):
+        self.zoom = max(1.0, min(6.0, float(yeni_zoom)))
+        if self.zoom == 1.0:
+            self.pan_x = 0.0
+            self.pan_y = 0.0
+        self._ciz()
+
+    def _doku_guncelle(self):
+        if self.pil_img is None:
+            return
+        tex = Texture.create(size=(self.resim_w, self.resim_h), colorfmt="rgba")
+        tex.blit_buffer(self.pil_img.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
+        tex.flip_vertical()
+        self.tex = tex
+        self._ciz()
+
+    def _tuval_olcegi(self):
+        if self.width <= 0 or self.height <= 0 or self.resim_w <= 0 or self.resim_h <= 0:
+            return 1.0, 0, 0, 100, 100
+        temel_oran = min(self.width / float(self.resim_w), self.height / float(self.resim_h))
+        oran = temel_oran * self.zoom
+        gw = self.resim_w * oran
+        gh = self.resim_h * oran
+        gx = self.x + (self.width - gw) / 2.0 + self.pan_x
+        gy = self.y + (self.height - gh) / 2.0 + self.pan_y
+        return oran, gx, gy, gw, gh
+
+    def _ekrandan_resme(self, pos):
+        oran, gx, gy, gw, gh = self._tuval_olcegi()
+        if gw <= 0 or gh <= 0:
+            return None
+        rx = int((pos[0] - gx) / oran)
+        ry = int((gh - (pos[1] - gy)) / oran)
+        if 0 <= rx < self.resim_w and 0 <= ry < self.resim_h:
+            return (rx, ry)
+        return None
+
+    def _gecmise_ekle(self):
+        if len(self.gecmis) >= 15:
+            self.gecmis.pop(0)
+        self.gecmis.append(self.pil_img.copy())
+
+    def _renk_al(self, pt):
+        if self.pil_img is None:
+            return
+        r, g, b, a = self.pil_img.getpixel(pt)
+        if a > 10:  # Şeffaf olmayan alandan renk al
+            self.aktif_renk = (r, g, b, 255)
+            if self.renk_degisti_cb:
+                self.renk_degisti_cb(self.aktif_renk)
+
+    def _firca_ciz(self, p1, p2):
+        if self.pil_img is None:
+            return
+        from PIL import ImageDraw
+        cizim = ImageDraw.Draw(self.pil_img)
+        cap = max(1, int(self.firca_yaricap))
+        cizim.line([p1, p2], fill=self.aktif_renk, width=cap * 2)
+        cizim.ellipse([p2[0] - cap, p2[1] - cap, p2[0] + cap, p2[1] + cap], fill=self.aktif_renk)
+        self._doku_guncelle()
+
+    def _kova_doldur(self, pt):
+        if self.pil_img is None:
+            return
+        from PIL import ImageDraw
+        self._gecmise_ekle()
+        ImageDraw.floodfill(self.pil_img, pt, self.aktif_renk, thresh=25)
+        self._doku_guncelle()
+
+    def geri_al(self):
+        if self.gecmis:
+            self.pil_img = self.gecmis.pop()
+            self._doku_guncelle()
+
+    def sifirla(self):
+        if self.orijinal_pil is not None:
+            self._gecmise_ekle()
+            self.pil_img = self.orijinal_pil.copy()
+            self.zoom = 1.0
+            self.pan_x = 0.0
+            self.pan_y = 0.0
+            self._doku_guncelle()
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos) and self.pil_img is not None:
+            if self.mod == "kaydir":
+                self._son_ekran_pos = touch.pos
+                return True
+
+            pt = self._ekrandan_resme(touch.pos)
+            if not pt:
+                return True
+
+            if self.mod == "damlalik":
+                self._renk_al(pt)
+                return True
+            elif self.mod == "kova":
+                self._kova_doldur(pt)
+                return True
+            elif self.mod == "firca":
+                self._imlec_pos = touch.pos
+                self._gecmise_ekle()
+                self._son_nokta = pt
+                self._firca_ciz(pt, pt)
+                return True
+        return super().on_touch_down(touch)
+
+    def on_touch_move(self, touch):
+        if self.mod == "kaydir" and self._son_ekran_pos is not None:
+            self.pan_x += touch.pos[0] - self._son_ekran_pos[0]
+            self.pan_y += touch.pos[1] - self._son_ekran_pos[1]
+            self._son_ekran_pos = touch.pos
+            self._ciz()
+            return True
+
+        if self.collide_point(*touch.pos) and self.pil_img is not None:
+            pt = self._ekrandan_resme(touch.pos)
+            if not pt:
+                return True
+            if self.mod == "damlalik":
+                self._renk_al(pt)
+                return True
+            elif self.mod == "firca" and self._son_nokta is not None:
+                self._imlec_pos = touch.pos
+                self._firca_ciz(self._son_nokta, pt)
+                self._son_nokta = pt
+                return True
+        return super().on_touch_move(touch)
+
+    def on_touch_up(self, touch):
+        if self._son_ekran_pos is not None:
+            self._son_ekran_pos = None
+            return True
+        if self._son_nokta is not None:
+            self._son_nokta = None
+            self._imlec_pos = None
+            self._ciz()
+            return True
+        return super().on_touch_up(touch)
+
+    def _ciz(self, *args):
+        self.canvas.clear()
+        oran, gx, gy, gw, gh = self._tuval_olcegi()
+        with self.canvas:
+            if self.dama_tex:
+                Color(1, 1, 1, 1)
+                self.dama_tex.uvsize = (max(1, gw / 24.0), max(1, gh / 24.0))
+                Rectangle(pos=(gx, gy), size=(gw, gh), texture=self.dama_tex)
+            if self.tex:
+                Color(1, 1, 1, 1)
+                Rectangle(pos=(gx, gy), size=(gw, gh), texture=self.tex)
+
+            Color(0.2, 0.85, 1.0, 0.9)
+            Line(rectangle=(gx, gy, gw, gh), width=1.5)
+
+            if self._imlec_pos and self.mod == "firca":
+                r, g, b, _ = self.aktif_renk
+                Color(r / 255.0, g / 255.0, b / 255.0, 0.95)
+                Line(circle=(self._imlec_pos[0], self._imlec_pos[1], self.firca_yaricap * oran), width=2.0)
+
+
+class SeffafBoyamaPopup(Popup):
+    """Resimden renk alıp şeffaf boşlukları fırça veya kovayla dolduran pencere."""
+    def __init__(self, kaynak_klasor, log_cb=print, **kwargs):
+        super().__init__(**kwargs)
+        self.title = "Şeffaf Resim Boyama & Boşluk Doldurucu"
+        self.size_hint = (0.98, 0.96)
+        self.kaynak_klasor = kaynak_klasor
+        self.log_cb = log_cb
+
+        uzantilar = ('.png', '.webp')
+        try:
+            ham = os.listdir(kaynak_klasor)
+        except Exception as e:
+            ham = []
+            self.log_cb(f"Klasör okuma hatası: {e}")
+
+        dosyalar = [f for f in ham if f.lower().endswith(uzantilar)]
+        dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', m)])
+        self.dosyalar = dosyalar
+        self.indeks = 0
+
+        ana = BoxLayout(orientation="vertical", spacing=4, padding=6)
+
+        ust_bar = BoxLayout(size_hint_y=None, height="30dp", spacing=6)
+        self.ust_lbl = Label(text="", size_hint_x=0.68, font_size="12sp", bold=True, halign="left")
+        self.ust_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 8, None)))
+
+        self.renk_onizleme = Button(
+            text="Seçili Renk", size_hint_x=0.32, font_size="11sp", bold=True,
+            background_normal="", background_color=(1, 0, 0, 1)
+        )
+        ust_bar.add_widget(self.ust_lbl)
+        ust_bar.add_widget(self.renk_onizleme)
+        ana.add_widget(ust_bar)
+
+        mod_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=3)
+        self.btn_damlalik = Button(text="Renk Al", size_hint_x=0.21, font_size="11.5sp", bold=True, background_color=(0.20, 0.65, 0.45, 1))
+        self.btn_firca = Button(text="Fırça", size_hint_x=0.19, font_size="11.5sp", bold=True, background_color=(0.25, 0.30, 0.35, 1))
+        self.btn_kova = Button(text="Doldur", size_hint_x=0.20, font_size="11.5sp", bold=True, background_color=(0.25, 0.30, 0.35, 1))
+        self.btn_kaydir = Button(text="Kaydır", size_hint_x=0.20, font_size="11.5sp", bold=True, background_color=(0.25, 0.30, 0.35, 1))
+        btn_geri = Button(text="Geri Al", size_hint_x=0.20, font_size="11.5sp", background_color=(0.45, 0.35, 0.55, 1))
+
+        self.btn_damlalik.bind(on_release=lambda *a: self._mod_sec("damlalik"))
+        self.btn_firca.bind(on_release=lambda *a: self._mod_sec("firca"))
+        self.btn_kova.bind(on_release=lambda *a: self._mod_sec("kova"))
+        self.btn_kaydir.bind(on_release=lambda *a: self._mod_sec("kaydir"))
+        btn_geri.bind(on_release=lambda *a: self.tuval.geri_al())
+
+        mod_bar.add_widget(self.btn_damlalik)
+        mod_bar.add_widget(self.btn_firca)
+        mod_bar.add_widget(self.btn_kova)
+        mod_bar.add_widget(self.btn_kaydir)
+        mod_bar.add_widget(btn_geri)
+        ana.add_widget(mod_bar)
+
+        surgu_bar = BoxLayout(size_hint_y=None, height="36dp", spacing=4)
+        self.firca_lbl = Label(text="Çap: 12", size_hint_x=0.18, font_size="11.5sp", bold=True)
+        self.firca_sld = Slider(min=1, max=60, value=12, step=1, size_hint_x=0.32)
+        self.firca_sld.bind(value=self._firca_degistir)
+
+        self.zoom_lbl = Label(text="Zoom: 1.0x", size_hint_x=0.22, font_size="11.5sp", bold=True)
+        self.zoom_sld = Slider(min=1.0, max=5.0, value=1.0, step=0.25, size_hint_x=0.28)
+        self.zoom_sld.bind(value=self._zoom_degistir)
+
+        surgu_bar.add_widget(self.firca_lbl)
+        surgu_bar.add_widget(self.firca_sld)
+        surgu_bar.add_widget(self.zoom_lbl)
+        surgu_bar.add_widget(self.zoom_sld)
+        ana.add_widget(surgu_bar)
+
+        from kivy.uix.stencilview import StencilView
+        cerceve = StencilView()
+        self.tuval = BoyamaTuvali(renk_degisti_cb=self._renk_guncelle)
+        cerceve.bind(pos=self.tuval.setter("pos"), size=self.tuval.setter("size"))
+        cerceve.add_widget(self.tuval)
+        ana.add_widget(cerceve)
+
+        alt = BoxLayout(size_hint_y=None, height="46dp", spacing=6)
+        btn_kapat = Button(text="Kapat", size_hint_x=0.22, font_size="12.5sp", background_color=(0.65, 0.2, 0.2, 1))
+        btn_atla = Button(text="Atla", size_hint_x=0.30, font_size="12.5sp", background_color=(0.45, 0.45, 0.2, 1))
+        btn_kaydet = Button(text="KAYDET & İLERİ", size_hint_x=0.48, font_size="12.5sp", background_color=(0.15, 0.65, 0.3, 1), bold=True)
+
+        btn_kapat.bind(on_release=lambda *a: self.dismiss())
+        btn_atla.bind(on_release=lambda *a: self._sonraki(kaydet=False))
+        btn_kaydet.bind(on_release=lambda *a: self._sonraki(kaydet=True))
+
+        alt.add_widget(btn_kapat)
+        alt.add_widget(btn_atla)
+        alt.add_widget(btn_kaydet)
+        ana.add_widget(alt)
+
+        self.content = ana
+        if self.dosyalar:
+            self._kare_goster()
+        else:
+            self.ust_lbl.text = "Klasörde PNG/WEBP bulunamadı!"
+
+    def _renk_guncelle(self, rgba):
+        r, g, b, _ = rgba
+        self.renk_onizleme.background_color = (r / 255.0, g / 255.0, b / 255.0, 1)
+        parlak = (r * 299 + g * 587 + b * 114) / 1000 > 128
+        self.renk_onizleme.color = (0, 0, 0, 1) if parlak else (1, 1, 1, 1)
+        self.renk_onizleme.text = f"RGB({r},{g},{b})"
+
+    def _mod_sec(self, yeni_mod):
+        self.tuval.mod = yeni_mod
+        pasif = (0.25, 0.30, 0.35, 1)
+        self.btn_damlalik.background_color = (0.20, 0.65, 0.45, 1) if yeni_mod == "damlalik" else pasif
+        self.btn_firca.background_color = (0.85, 0.45, 0.15, 1) if yeni_mod == "firca" else pasif
+        self.btn_kova.background_color = (0.25, 0.50, 0.85, 1) if yeni_mod == "kova" else pasif
+        self.btn_kaydir.background_color = (0.45, 0.45, 0.55, 1) if yeni_mod == "kaydir" else pasif
+
+    def _firca_degistir(self, inst, val):
+        cap = int(val)
+        self.tuval.firca_yaricap = cap
+        self.firca_lbl.text = f"Çap: {cap}"
+
+    def _zoom_degistir(self, inst, val):
+        z = round(float(val), 2)
+        self.tuval.zoom_ayarla(z)
+        self.zoom_lbl.text = f"Zoom: {z:.1f}x"
+
+    def _kare_goster(self):
+        if self.indeks >= len(self.dosyalar):
+            self.log_cb("TAMAMLANDI! Tüm görseller boyandı.")
+            self.dismiss()
+            return
+        ad = self.dosyalar[self.indeks]
+        yol = os.path.join(self.kaynak_klasor, ad)
+        self.ust_lbl.text = f"[{self.indeks + 1}/{len(self.dosyalar)}] {ad}"
+        self.zoom_sld.value = 1.0
+        self._mod_sec("damlalik")
+        try:
+            pil_img = PILImage.open(yol)
+            self.tuval.resim_yukle(pil_img)
+        except Exception as e:
+            self.log_cb(f"Resim açılamadı ({ad}): {e}")
+
+    def _sonraki(self, kaydet=True):
+        if not self.dosyalar or self.indeks >= len(self.dosyalar):
+            self.dismiss()
+            return
+
+        ad = self.dosyalar[self.indeks]
+        yol = os.path.join(self.kaynak_klasor, ad)
+
+        if kaydet and self.tuval.pil_img is not None:
+            try:
+                ad_kok, _ = os.path.splitext(yol)
+                hedef = f"{ad_kok}.png"
+                self.tuval.pil_img.save(hedef, "PNG")
+                self.log_cb(f" — Boyandı ve kaydedildi: {os.path.basename(hedef)}")
+            except Exception as e:
+                self.log_cb(f" — Kayıt hatası ({ad}): {e}")
+        else:
+            self.log_cb(f" — Atlandı: {ad}")
+
+        self.indeks += 1
+        self._kare_goster()
+

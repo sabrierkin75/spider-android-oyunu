@@ -17,7 +17,7 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 
 import motor
-from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup
+from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup, SeffafBoyamaPopup
 
 def guvenli_int(deger, varsayilan=0):
     try:
@@ -674,6 +674,7 @@ class MedyaStudyosuApp(App):
             (" • 13. Bölgesel Esnetme / Yüzgeç Animatörü", self.menu_13_bolgesel_anim),
             (" • 14. Manuel Kare Hizalayıcı (Sanal Izgara)", self.menu_14_manuel_hizala),
             (" • 15. Şeffaf Resim Kalıntı Silgisi (Manuel)", self.menu_15_seffaf_silgi),
+            (" • 16. Şeffaf Alan Boyama & Damlalık", self.menu_16_seffaf_boyama),
         ]
 
         buton_renkleri = [
@@ -1147,6 +1148,12 @@ class MedyaStudyosuApp(App):
         DosyaSeciciPopup(
             secim_modu="klasor",
             on_secim=lambda yol: SeffafSilgiPopup(yol, log_cb=self.log).open()
+        ).open()
+
+    def menu_16_seffaf_boyama(self):
+        DosyaSeciciPopup(
+            secim_modu="klasor",
+            on_secim=lambda yol: SeffafBoyamaPopup(yol, log_cb=self.log).open()
         ).open()
 
 if __name__ == "__main__":
