@@ -1151,10 +1151,54 @@ class MedyaStudyosuApp(App):
         ).open()
 
     def menu_16_seffaf_boyama(self):
-        DosyaSeciciPopup(
-            secim_modu="klasor",
-            on_secim=lambda yol: SeffafBoyamaPopup(yol, log_cb=self.log).open()
-        ).open()
+        from kivy.uix.popup import Popup
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.button import Button
+        from kivy.uix.label import Label
+
+        secim_pop = Popup(title="Şeffaf Çizim & Boyama", size_hint=(0.85, 0.36))
+        kutu = BoxLayout(orientation="vertical", padding=12, spacing=10)
+        kutu.add_widget(Label(text="Nasıl devam etmek istersiniz?", font_size="14sp", bold=True))
+
+        btn_mevcut = Button(
+            text="Mevcut Resimleri Düzenle",
+            font_size="13.5sp", bold=True,
+            background_color=(0.20, 0.55, 0.75, 1)
+        )
+        btn_yeni = Button(
+            text="+ Yeni Boş Tuval Oluştur",
+            font_size="13.5sp", bold=True,
+            background_color=(0.15, 0.65, 0.35, 1)
+        )
+        btn_iptal = Button(
+            text="İptal",
+            size_hint_y=0.75, font_size="12.5sp",
+            background_color=(0.60, 0.25, 0.25, 1)
+        )
+
+        def _mevcut_secildi(*a):
+            secim_pop.dismiss()
+            DosyaSeciciPopup(
+                secim_modu="klasor",
+                on_secim=lambda yol: SeffafBoyamaPopup(yol, log_cb=self.log, yeni_tuval_baslat=False).open()
+            ).open()
+
+        def _yeni_secildi(*a):
+            secim_pop.dismiss()
+            DosyaSeciciPopup(
+                secim_modu="klasor",
+                on_secim=lambda yol: SeffafBoyamaPopup(yol, log_cb=self.log, yeni_tuval_baslat=True).open()
+            ).open()
+
+        btn_mevcut.bind(on_release=_mevcut_secildi)
+        btn_yeni.bind(on_release=_yeni_secildi)
+        btn_iptal.bind(on_release=lambda *a: secim_pop.dismiss())
+
+        kutu.add_widget(btn_mevcut)
+        kutu.add_widget(btn_yeni)
+        kutu.add_widget(btn_iptal)
+        secim_pop.content = kutu
+        secim_pop.open()
 
 if __name__ == "__main__":
     MedyaStudyosuApp().run()

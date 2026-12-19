@@ -1796,7 +1796,7 @@ class BoyamaTuvali(Widget):
 
 class SeffafBoyamaPopup(Popup):
     """Yeni tuval, silgi, kalem, fırça, kova, daire, düzgün çokgen, kes/kopyala/yapıştır ve RGB palet stüdyosu."""
-    def __init__(self, kaynak_klasor, log_cb=print, **kwargs):
+    def __init__(self, kaynak_klasor, log_cb=print, yeni_tuval_baslat=False, **kwargs):
         super().__init__(**kwargs)
         self.title = "Gelişmiş Şeffaf Çizim & Boyama Stüdyosu"
         self.size_hint = (0.98, 0.97)
@@ -1808,7 +1808,6 @@ class SeffafBoyamaPopup(Popup):
 
         ana = BoxLayout(orientation="vertical", spacing=3, padding=5)
 
-        # 1. Üst Bilgi, Yeni Tuval & Renk Paleti
         ust_bar = BoxLayout(size_hint_y=None, height="32dp", spacing=4)
         self.ust_lbl = Label(text="", size_hint_x=0.46, font_size="11sp", bold=True, halign="left")
         self.ust_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 6, None)))
@@ -1827,7 +1826,6 @@ class SeffafBoyamaPopup(Popup):
         ust_bar.add_widget(self.renk_onizleme)
         ana.add_widget(ust_bar)
 
-        # 2. Çizim Araçları (1. Satır)
         mod_bar1 = BoxLayout(size_hint_y=None, height="34dp", spacing=3)
         self.btn_damlalik = Button(text="Renk Al", font_size="10.5sp", bold=True)
         self.btn_kalem = Button(text="Kalem", font_size="10.5sp", bold=True)
@@ -1845,7 +1843,6 @@ class SeffafBoyamaPopup(Popup):
             mod_bar1.add_widget(b)
         ana.add_widget(mod_bar1)
 
-        # 3. Şekil & Seçim Araçları (2. Satır)
         mod_bar2 = BoxLayout(size_hint_y=None, height="34dp", spacing=3)
         self.btn_daire = Button(text="Daire", font_size="10.5sp", bold=True)
         self.btn_duzgun = Button(text="Düz.Çokgen", font_size="10.5sp", bold=True)
@@ -1863,7 +1860,6 @@ class SeffafBoyamaPopup(Popup):
             mod_bar2.add_widget(b)
         ana.add_widget(mod_bar2)
 
-        # 4. Şekil Ayarları & Kes/Kopyala/Yapıştır/Geri Al (3. Satır)
         aksiyon_bar = BoxLayout(size_hint_y=None, height="32dp", spacing=3)
         self.btn_dolu = Button(text="İçi: Dolu", size_hint_x=0.17, font_size="10sp", background_color=(0.25, 0.55, 0.45, 1))
         self.btn_kenar = Button(text="5 Gen", size_hint_x=0.14, font_size="10sp", background_color=(0.35, 0.45, 0.65, 1))
@@ -1885,7 +1881,6 @@ class SeffafBoyamaPopup(Popup):
             aksiyon_bar.add_widget(b)
         ana.add_widget(aksiyon_bar)
 
-        # 5. Boyut & Zoom Sürgüleri
         surgu_bar = BoxLayout(size_hint_y=None, height="30dp", spacing=4)
         self.firca_lbl = Label(text="Boyut: 12", size_hint_x=0.20, font_size="11sp", bold=True)
         self.firca_sld = Slider(min=1, max=60, value=12, step=1, size_hint_x=0.30)
@@ -1901,7 +1896,6 @@ class SeffafBoyamaPopup(Popup):
         surgu_bar.add_widget(self.zoom_sld)
         ana.add_widget(surgu_bar)
 
-        # 6. Çizim Tuvali
         from kivy.uix.stencilview import StencilView
         cerceve = StencilView()
         self.tuval = BoyamaTuvali(
@@ -1912,7 +1906,6 @@ class SeffafBoyamaPopup(Popup):
         cerceve.add_widget(self.tuval)
         ana.add_widget(cerceve)
 
-        # 7. Alt Kayıt Butonları
         alt = BoxLayout(size_hint_y=None, height="42dp", spacing=6)
         btn_kapat = Button(text="Kapat", size_hint_x=0.22, font_size="12sp", background_color=(0.65, 0.2, 0.2, 1))
         btn_atla = Button(text="Atla", size_hint_x=0.30, font_size="12sp", background_color=(0.45, 0.45, 0.2, 1))
@@ -1928,7 +1921,11 @@ class SeffafBoyamaPopup(Popup):
         ana.add_widget(alt)
 
         self.content = ana
-        if self.dosyalar:
+        if yeni_tuval_baslat:
+            self.ust_lbl.text = "Yeni şeffaf tuval bekleniyor..."
+            self._mod_sec("firca")
+            Clock.schedule_once(lambda dt: self._yeni_tuval_popup(), 0.1)
+        elif self.dosyalar:
             self._kare_goster()
         else:
             self.ust_lbl.text = "Klasör boş. '+ Yeni Tuval' ile başlayabilirsiniz."
