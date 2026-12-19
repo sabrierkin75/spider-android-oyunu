@@ -1542,18 +1542,29 @@ class BoyamaTuvali(Widget):
         self._gecmise_ekle()
         cizim = ImageDraw.Draw(self.pil_img)
         kalinlik = max(1, min(12, int(self.firca_yaricap // 3) + 1))
-        dolgu = self.aktif_renk if self.sekil_dolu else None
 
         if self.mod == "daire":
             cx, cy = self.sekil_baslangic
             bx, by = self.sekil_bitis
             r = int(math.hypot(bx - cx, by - cy))
             if r >= 2:
-                cizim.ellipse([cx - r, cy - r, cx + r, cy + r], fill=dolgu, outline=self.aktif_renk, width=kalinlik)
+                if self.sekil_dolu:
+                    cizim.ellipse([cx - r, cy - r, cx + r, cy + r], fill=self.aktif_renk, outline=self.aktif_renk)
+                else:
+                    for i in range(kalinlik):
+                        if r - i > 0:
+                            cizim.ellipse([cx - r + i, cy - r + i, cx + r - i, cy + r - i], outline=self.aktif_renk)
         elif self.mod == "duzgun":
-            pts = self._duzgun_cokgen_koseleri(self.sekil_baslangic, self.sekil_bitis, self.kenar_sayisi)
-            if len(pts) >= 3:
-                cizim.polygon(pts, fill=dolgu, outline=self.aktif_renk, width=kalinlik)
+            cx, cy = self.sekil_baslangic
+            bx, by = self.sekil_bitis
+            if math.hypot(bx - cx, by - cy) >= 2:
+                pts = self._duzgun_cokgen_koseleri(self.sekil_baslangic, self.sekil_bitis, self.kenar_sayisi)
+                if len(pts) >= 3:
+                    if self.sekil_dolu:
+                        cizim.polygon(pts, fill=self.aktif_renk, outline=self.aktif_renk)
+                    else:
+                        kapali_pts = pts + [pts[0]]
+                        cizim.line(kapali_pts, fill=self.aktif_renk, width=kalinlik)
 
         self.sekil_baslangic = None
         self.sekil_bitis = None
@@ -1568,8 +1579,13 @@ class BoyamaTuvali(Widget):
         self._gecmise_ekle()
         cizim = ImageDraw.Draw(self.pil_img)
         kalinlik = max(1, min(12, int(self.firca_yaricap // 3) + 1))
-        dolgu = self.aktif_renk if self.sekil_dolu else None
-        cizim.polygon(self.cokgen_noktalar, fill=dolgu, outline=self.aktif_renk, width=kalinlik)
+        pts = list(self.cokgen_noktalar)
+
+        if self.sekil_dolu:
+            cizim.polygon(pts, fill=self.aktif_renk, outline=self.aktif_renk)
+        else:
+            cizim.line(pts + [pts[0]], fill=self.aktif_renk, width=kalinlik)
+
         self.cokgen_noktalar = []
         self._doku_guncelle()
         if self.durum_cb:
