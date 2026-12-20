@@ -1,726 +1,1224 @@
 import os
-import threading
-import numpy as np
+import re
+import math
+from PIL import Image as PILImage, ImageOps, ImageDraw, ImageFont
 from kivy.app import App
+from kivy.utils import platform
 from kivy.clock import Clock
 from kivy.core.window import Window
-from kivy.graphics import Color, RoundedRectangle, Rectangle
+from kivy.graphics import Color, Rectangle, Line
 from kivy.graphics.texture import Texture
-from kivy.uix.image import Image as KivyImage
+from kivy.uix.widget import Widget
+from kivy.uix.popup import Popup
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.scrollview import ScrollView
+from kivy.uix.stencilview import StencilView
 from kivy.uix.button import Button
 from kivy.uix.label import Label
+from kivy.uix.slider import Slider
 from kivy.uix.textinput import TextInput
-from kivy.uix.spinner import Spinner
-from kivy.uix.popup import Popup
+from kivy.uix.image import Image as KivyImage
 
-import motor
-from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup, SeffafBoyamaPopup
+BASLANGIC_DIZINI = "/storage/emulated/0/" if platform == "android" else os.getcwd()
 
-def guvenli_int(deger, varsayilan=0):
+
+def rgb_to_hex(rgb):
+    r, g, b = rgb[:3]
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def android_izinlerini_iste():
+    if platform != "android":
+        return
     try:
-        return int(str(deger).strip())
-    except (ValueError, TypeError):
-        return varsayilan
-
-def guvenli_float(deger, varsayilan=1.0):
-    try:
-        return float(str(deger).replace(",", ".").strip())
-    except (ValueError, TypeError):
-        return varsayilan
-
-def sigan_etiket(metin, oran=0.45, hiza="left", kalin=False):
-    """Ekran dışına taşmayan, otomatik alt satıra geçen etiket üretir."""
-    lbl = Label(text=metin, size_hint_x=oran, halign=hiza, valign="middle", bold=kalin)
-    lbl.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 6, None)))
-    return lbl
-
-class CiktiOnizlemePopup(Popup):
-    """Klasördeki tüm kareler arasında gezer, aynı anda ofsetli ok+çember ve üst köşe 4x zoom ile tamir yapar."""
-    def __init__(self, klasor_yolu, canli_isleyici=None, cikti_klasoru=None, **kwargs):
-        super().__init__(**kwargs)
-        self.title = "Çıktı Önizleme & Hassas Zoom Tamir"
-        self.size_hint = (0.98, 0.94)
-        self.klasor_yolu = klasor_yolu
-        self.canli_isleyici = canli_isleyici
-        self.cikti_klasoru = cikti_klasoru
-
-        uzantilar = motor.DESTEKLENEN_RESIMLER if canli_isleyici else (".png",)
-        self.dosyalar = sorted(
-            [os.path.join(klasor_yolu, f) for f in os.listdir(klasor_yolu) if f.lower().endswith(uzantilar)],
-            key=lambda m: [int(c) if c.isdigit() else c.lower() for c in __import__("re").split(r"(\d+)", os.path.basename(m))]
-        ) if os.path.exists(klasor_yolu) else []
-        self.indeks = 0
-        self.firca_modu = "tamir"
-        self.firca_yaricap = 14
-        self.parmak_ofset_y = 75
-        self.orijinal_bgra = None
-        self.aktif_bgra = None
-        self.aktif_kayit_yolu = None
-        self.gecmis = []
-        self.zemin_modlari = ["Dama", "Siyah", "Beyaz", "Yeşil"]
-        self.zemin_indeks = 0
-
-        from kivy.uix.floatlayout import FloatLayout
-        from kivy.graphics import Line
-
-        ana = BoxLayout(orientation="vertical", spacing=5, padding=6)
-        self.bilgi_lbl = Label(text="", size_hint_y=None, height="24dp", bold=True, font_size="12sp")
-        ana.add_widget(self.bilgi_lbl)
-
-        # Önizleme ve Büyüteç Katmanı
-        self.onizleme_alani = FloatLayout(size_hint_y=1)
-        with self.onizleme_alani.canvas.before:
-            self.zemin_renk = Color(1, 1, 1, 1)
-            self.dama_rect = Rectangle(pos=self.onizleme_alani.pos, size=self.onizleme_alani.size)
-        self.onizleme_alani.bind(pos=self._zemin_guncelle, size=self._zemin_guncelle)
-
-        self.img_widget = KivyImage(
-            allow_stretch=True, keep_ratio=True,
-            size_hint=(1, 1), pos_hint={"x": 0, "y": 0}
-        )
-        self.img_widget.bind(
-            on_touch_down=self._dokunma_basladi,
-            on_touch_move=self._dokunma_suruklendi,
-            on_touch_up=self._dokunma_bitti
-        )
-        self.onizleme_alani.add_widget(self.img_widget)
-
-        # Ofsetli Ok + Hedef Çemberi (Canvas.after)
-        with self.img_widget.canvas.after:
-            self.imlec_renk = Color(0.2, 1.0, 0.4, 0.0)
-            self.hedef_cember = Line(circle=(0, 0, self.firca_yaricap), width=2.0)
-            self.ok_govde = Line(points=[0, 0, 0, 0], width=2.2)
-            self.ok_uc1 = Line(points=[0, 0, 0, 0], width=2.2)
-            self.ok_uc2 = Line(points=[0, 0, 0, 0], width=2.2)
-
-        # Üst Köşe Canlı Zoom Kutusu
-        self.buyutec_kutusu = BoxLayout(
-            size_hint=(None, None), size=("136dp", "136dp"),
-            pos_hint={"right": 0.98, "top": 0.98}, opacity=0.0
-        )
-        with self.buyutec_kutusu.canvas.before:
-            Color(0.12, 0.14, 0.18, 1)
-            self.buyutec_bg = Rectangle(pos=self.buyutec_kutusu.pos, size=self.buyutec_kutusu.size)
-        with self.buyutec_kutusu.canvas.after:
-            Color(0.2, 0.9, 0.5, 1)
-            self.buyutec_cerceve = Line(rectangle=(0, 0, 136, 136), width=2.0)
-
-        self.buyutec_img = KivyImage(allow_stretch=True, keep_ratio=True)
-        self.buyutec_kutusu.add_widget(self.buyutec_img)
-        self.buyutec_kutusu.bind(pos=self._buyutec_cerceve_guncelle, size=self._buyutec_cerceve_guncelle)
-        self.onizleme_alani.add_widget(self.buyutec_kutusu)
-        ana.add_widget(self.onizleme_alani)
-
-        # 1. Araç Çubuğu: Tamir, Sil, Boyut (- / +)
-        arac_cubugu1 = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
-        self.btn_tamir = Button(text="Tamir", background_color=(0.15, 0.65, 0.35, 1), bold=True, font_size="12sp", size_hint_x=0.28)
-        self.btn_sil = Button(text="Sil", background_color=(0.35, 0.35, 0.40, 1), font_size="12sp", size_hint_x=0.22)
-        btn_kucult = Button(text="-", background_color=(0.28, 0.42, 0.58, 1), bold=True, size_hint_x=0.14)
-        self.lbl_boyut = Label(text=f"{self.firca_yaricap}px", size_hint_x=0.22, font_size="12sp", bold=True)
-        btn_buyut = Button(text="+", background_color=(0.28, 0.42, 0.58, 1), bold=True, size_hint_x=0.14)
-
-        self.btn_tamir.bind(on_release=lambda *a: self._mod_sec("tamir"))
-        self.btn_sil.bind(on_release=lambda *a: self._mod_sec("sil"))
-        btn_kucult.bind(on_release=lambda *a: self._firca_boy_ayarla(-4))
-        btn_buyut.bind(on_release=lambda *a: self._firca_boy_ayarla(4))
-
-        arac_cubugu1.add_widget(self.btn_tamir)
-        arac_cubugu1.add_widget(self.btn_sil)
-        arac_cubugu1.add_widget(btn_kucult)
-        arac_cubugu1.add_widget(self.lbl_boyut)
-        arac_cubugu1.add_widget(btn_buyut)
-        ana.add_widget(arac_cubugu1)
-
-        # 2. Araç Çubuğu: Geri Al, Zemin Değiştir, Kaydet
-        arac_cubugu2 = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
-        self.btn_geri_al = Button(text="Geri Al (0)", background_color=(0.45, 0.35, 0.60, 1), font_size="12sp")
-        self.btn_zemin = Button(text="Zemin: Dama", background_color=(0.25, 0.45, 0.50, 1), font_size="12sp")
-        btn_kaydet = Button(text="Kaydet", background_color=(0.80, 0.48, 0.12, 1), bold=True, font_size="12sp")
-
-        self.btn_geri_al.bind(on_release=self._geri_al)
-        self.btn_zemin.bind(on_release=self._zemin_degistir)
-        btn_kaydet.bind(on_release=self._tamiri_kaydet)
-
-        arac_cubugu2.add_widget(self.btn_geri_al)
-        arac_cubugu2.add_widget(self.btn_zemin)
-        arac_cubugu2.add_widget(btn_kaydet)
-        ana.add_widget(arac_cubugu2)
-
-        # 3. Gezinme Çubuğu
-        alt = BoxLayout(size_hint_y=None, height="40dp", spacing=4)
-        btn_geri10 = Button(text="<< 10", background_color=(0.20, 0.32, 0.52, 1))
-        btn_geri = Button(text="< Önceki", background_color=(0.25, 0.40, 0.65, 1))
-        btn_ileri = Button(text="Sonraki >", background_color=(0.25, 0.40, 0.65, 1))
-        btn_ileri10 = Button(text="10 >>", background_color=(0.20, 0.32, 0.52, 1))
-        btn_kapat = Button(text="Kapat", background_color=(0.75, 0.25, 0.25, 1), bold=True)
-
-        btn_geri10.bind(on_release=lambda *a: self._degistir(-10))
-        btn_geri.bind(on_release=lambda *a: self._degistir(-1))
-        btn_ileri.bind(on_release=lambda *a: self._degistir(1))
-        btn_ileri10.bind(on_release=lambda *a: self._degistir(10))
-        btn_kapat.bind(on_release=lambda *a: self.dismiss())
-
-        alt.add_widget(btn_geri10)
-        alt.add_widget(btn_geri)
-        alt.add_widget(btn_ileri)
-        alt.add_widget(btn_ileri10)
-        alt.add_widget(btn_kapat)
-        ana.add_widget(alt)
-
-        self.content = ana
-        self._goster()
-    def _buyutec_cerceve_guncelle(self, inst, val):
-        self.buyutec_bg.pos = inst.pos
-        self.buyutec_bg.size = inst.size
-        self.buyutec_cerceve.rectangle = (inst.x, inst.y, inst.width, inst.height)
-
-    def _mod_sec(self, mod):
-        self.firca_modu = mod
-        self.btn_tamir.background_color = (0.15, 0.65, 0.35, 1) if mod == "tamir" else (0.35, 0.35, 0.40, 1)
-        self.btn_sil.background_color = (0.75, 0.30, 0.30, 1) if mod == "sil" else (0.35, 0.35, 0.40, 1)
-
-    def _firca_boy_ayarla(self, fark):
-        self.firca_yaricap = max(4, min(60, self.firca_yaricap + fark))
-        self.lbl_boyut.text = f"{self.firca_yaricap}px"
-
-    def _imlec_ciz(self, parmak_x, parmak_y, gorunur=True):
-        if not gorunur:
-            self.imlec_renk.a = 0.0
-            return None
-
-        hx = parmak_x
-        hy = parmak_y + self.parmak_ofset_y
-        r = self.firca_yaricap
-
-        if self.firca_modu == "tamir":
-            self.imlec_renk.rgba = (0.2, 1.0, 0.4, 0.95)
-        else:
-            self.imlec_renk.rgba = (1.0, 0.25, 0.25, 0.95)
-
-        self.hedef_cember.circle = (hx, hy, r)
-
-        ok_bas_y = parmak_y + 12
-        ok_bit_y = hy - r - 2
-        if ok_bit_y > ok_bas_y:
-            self.ok_govde.points = [hx, ok_bas_y, hx, ok_bit_y]
-            self.ok_uc1.points = [hx - 7, ok_bit_y - 9, hx, ok_bit_y]
-            self.ok_uc2.points = [hx + 7, ok_bit_y - 9, hx, ok_bit_y]
-        else:
-            self.ok_govde.points = [0, 0, 0, 0]
-            self.ok_uc1.points = [0, 0, 0, 0]
-            self.ok_uc2.points = [0, 0, 0, 0]
-
-        return (hx, hy)
-
-    def _zemin_degistir(self, *a):
-        self.zemin_indeks = (self.zemin_indeks + 1) % len(self.zemin_modlari)
-        mod = self.zemin_modlari[self.zemin_indeks]
-        self.btn_zemin.text = f"Zemin: {mod}"
-        self._zemin_guncelle(self.onizleme_alani, None)
-
-    def _zemin_guncelle(self, inst, val):
-        self.dama_rect.pos = inst.pos
-        self.dama_rect.size = inst.size
-        mod = self.zemin_modlari[self.zemin_indeks]
-
-        if mod == "Dama":
-            self.zemin_renk.rgba = (1, 1, 1, 1)
-            try:
-                yy, xx = np.indices((64, 64))
-                desen = ((xx // 8) + (yy // 8)) % 2
-                doku_arr = np.where(desen[:, :, None] == 0, 210, 155).astype(np.uint8)
-                doku_rgb = np.repeat(doku_arr, 3, axis=2)
-
-                tex = Texture.create(size=(64, 64), colorfmt="rgb")
-                tex.wrap = "repeat"
-                tex.blit_buffer(doku_rgb.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
-                self.dama_rect.texture = tex
-                self.dama_rect.tex_coords = (0, 0, max(1, inst.width / 64.0), 0, max(1, inst.width / 64.0), max(1, inst.height / 64.0), 0, max(1, inst.height / 64.0))
-            except Exception:
-                pass
-        else:
-            self.dama_rect.texture = None
-            if mod == "Siyah":
-                self.zemin_renk.rgba = (0.04, 0.04, 0.05, 1)
-            elif mod == "Beyaz":
-                self.zemin_renk.rgba = (0.96, 0.96, 0.96, 1)
-            else:
-                self.zemin_renk.rgba = (0.05, 0.85, 0.15, 1)
-
-    def _geri_al(self, *a):
-        if not self.gecmis:
-            return
-        self.aktif_bgra = self.gecmis.pop()
-        self.btn_geri_al.text = f"Geri Al ({len(self.gecmis)})"
-        self._dokuyu_ekrana_bas()
-
-    def _degistir(self, adim):
-        if not self.dosyalar:
-            return
-        self.indeks = (self.indeks + adim) % len(self.dosyalar)
-        self._goster()
-
-    def _goster(self):
-        self.gecmis.clear()
-        self.btn_geri_al.text = "Geri Al (0)"
-        if not self.dosyalar:
-            self.bilgi_lbl.text = "Gösterilecek görsel bulunamadı."
-            return
-        yol = self.dosyalar[self.indeks]
-        ad = os.path.basename(yol)
-        self.bilgi_lbl.text = f"[{self.indeks + 1}/{len(self.dosyalar)}] {ad}"
-
-        ham = motor.cv2_oku_guvenli(yol, motor.cv2.IMREAD_UNCHANGED)
-        if ham is not None:
-            if ham.ndim == 2:
-                ham = motor.cv2.cvtColor(ham, motor.cv2.COLOR_GRAY2BGRA)
-            elif ham.shape[2] == 3:
-                ham = motor.cv2.cvtColor(ham, motor.cv2.COLOR_BGR2BGRA)
-            self.orijinal_bgra = ham
-
-        gosterilecek_yol = self.canli_isleyici(yol) if self.canli_isleyici else yol
-        self.aktif_kayit_yolu = gosterilecek_yol
-
-        if gosterilecek_yol and os.path.exists(gosterilecek_yol):
-            isl = motor.cv2_oku_guvenli(gosterilecek_yol, motor.cv2.IMREAD_UNCHANGED)
-            if isl is not None:
-                if isl.ndim == 3 and isl.shape[2] == 3:
-                    isl = motor.cv2.cvtColor(isl, motor.cv2.COLOR_BGR2BGRA)
-                self.aktif_bgra = isl
-                self._dokuyu_ekrana_bas()
-
-    def _dokuyu_ekrana_bas(self):
-        if self.aktif_bgra is None:
-            return
-        rgba = motor.cv2.cvtColor(self.aktif_bgra, motor.cv2.COLOR_BGRA2RGBA)
-        rgba = motor.cv2.flip(rgba, 0)
-        h, w = rgba.shape[:2]
-        tex = Texture.create(size=(w, h), colorfmt="rgba")
-        tex.blit_buffer(rgba.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
-        self.img_widget.texture = tex
-
-    def _buyutec_guncelle(self, px, py, r_piksel, hedef_x):
-        if self.aktif_bgra is None:
-            return
-
-        if hedef_x > self.onizleme_alani.center_x:
-            self.buyutec_kutusu.pos_hint = {"x": 0.02, "top": 0.98}
-        else:
-            self.buyutec_kutusu.pos_hint = {"right": 0.98, "top": 0.98}
-
-        self.buyutec_kutusu.opacity = 1.0
-        ih, iw = self.aktif_bgra.shape[:2]
-        zoom_yaricap = max(24, r_piksel * 3)
-        boyut = zoom_yaricap * 2
-
-        mod = self.zemin_modlari[self.zemin_indeks]
-        if mod == "Dama":
-            yy, xx = np.indices((boyut, boyut))
-            desen = ((xx // 6) + (yy // 6)) % 2
-            zemin = np.where(desen[:, :, None] == 0, 215, 160).astype(np.uint8)
-            zemin_bgr = np.repeat(zemin, 3, axis=2)
-        elif mod == "Siyah":
-            zemin_bgr = np.full((boyut, boyut, 3), (12, 12, 15), dtype=np.uint8)
-        elif mod == "Beyaz":
-            zemin_bgr = np.full((boyut, boyut, 3), (245, 245, 245), dtype=np.uint8)
-        else:
-            zemin_bgr = np.full((boyut, boyut, 3), (38, 217, 13), dtype=np.uint8)
-
-        x1, y1 = px - zoom_yaricap, py - zoom_yaricap
-        x2, y2 = px + zoom_yaricap, py + zoom_yaricap
-
-        sx1, sy1 = max(0, x1), max(0, y1)
-        sx2, sy2 = min(iw, x2), min(ih, y2)
-
-        if sx2 > sx1 and sy2 > sy1:
-            dx1, dy1 = sx1 - x1, sy1 - y1
-            dx2, dy2 = dx1 + (sx2 - sx1), dy1 + (sy2 - sy1)
-            parca = self.aktif_bgra[sy1:sy2, sx1:sx2]
-            alfa = (parca[:, :, 3:4].astype(np.float32)) / 255.0
-            bgr = parca[:, :, :3].astype(np.float32)
-            bg = zemin_bgr[dy1:dy2, dx1:dx2].astype(np.float32)
-            zemin_bgr[dy1:dy2, dx1:dx2] = (bgr * alfa + bg * (1.0 - alfa)).astype(np.uint8)
-
-        renk_bgr = (60, 240, 90) if self.firca_modu == "tamir" else (60, 60, 245)
-        motor.cv2.circle(zemin_bgr, (zoom_yaricap, zoom_yaricap), r_piksel, renk_bgr, 1)
-
-        rgb = motor.cv2.cvtColor(zemin_bgr, motor.cv2.COLOR_BGR2RGB)
-        rgb = motor.cv2.flip(rgb, 0)
-        tex = Texture.create(size=(boyut, boyut), colorfmt="rgb")
-        tex.blit_buffer(rgb.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
-        self.buyutec_img.texture = tex
-
-    def _dokunma_basladi(self, inst, touch):
-        if inst.collide_point(*touch.pos) and self.aktif_bgra is not None:
-            self.gecmis.append(self.aktif_bgra.copy())
-            if len(self.gecmis) > 15:
-                self.gecmis.pop(0)
-            self.btn_geri_al.text = f"Geri Al ({len(self.gecmis)})"
-            hedef = self._imlec_ciz(touch.x, touch.y, gorunur=True)
-            if hedef:
-                self._firca_uygula(hedef)
-            return True
-        return False
-
-    def _dokunma_suruklendi(self, inst, touch):
-        if inst.collide_point(*touch.pos):
-            hedef = self._imlec_ciz(touch.x, touch.y, gorunur=True)
-            if hedef:
-                self._firca_uygula(hedef)
-            return True
-        return False
-
-    def _dokunma_bitti(self, inst, touch):
-        self._imlec_ciz(0, 0, gorunur=False)
-        self.buyutec_kutusu.opacity = 0.0
-        return False
-
-    def _firca_uygula(self, hedef_pos):
-        if self.aktif_bgra is None or self.orijinal_bgra is None:
-            return
-        ih, iw = self.aktif_bgra.shape[:2]
-        nw, nh = self.img_widget.norm_image_size
-        if nw <= 0 or nh <= 0:
-            return
-
-        sol = self.img_widget.center_x - (nw / 2.0)
-        alt = self.img_widget.center_y - (nh / 2.0)
-        rx = (hedef_pos[0] - sol) / nw
-        ry = 1.0 - ((hedef_pos[1] - alt) / nh)
-
-        if not (0.0 <= rx <= 1.0 and 0.0 <= ry <= 1.0):
-            return
-
-        px = int(rx * iw)
-        py = int(ry * ih)
-        r = max(2, int(self.firca_yaricap * (iw / nw)))
-
-        maske = np.zeros((ih, iw), dtype=np.uint8)
-        motor.cv2.circle(maske, (px, py), r, 255, -1)
-
-        if self.firca_modu == "tamir":
-            self.aktif_bgra[maske == 255] = self.orijinal_bgra[maske == 255]
-        elif self.firca_modu == "sil":
-            self.aktif_bgra[maske == 255, 3] = 0
-
-        self._dokuyu_ekrana_bas()
-        self._buyutec_guncelle(px, py, r, hedef_pos[0])
-
-    def _tamiri_kaydet(self, *a):
-        if self.aktif_bgra is None or not self.dosyalar:
-            return
-        orijinal_yol = self.dosyalar[self.indeks]
-        ad, _ = os.path.splitext(os.path.basename(orijinal_yol))
-        # Eğer dosya adında zaten _seffaf veya _tamirli varsa temizle ki _seffaf_tamirli olmasın
-        temiz_ad = ad.replace("_tamirli", "").replace("_seffaf", "")
-
-        if self.aktif_kayit_yolu:
-            motor.cv2_yaz_guvenli(self.aktif_kayit_yolu, self.aktif_bgra)
-
-        hedef_klasor = self.cikti_klasoru if self.cikti_klasoru else os.path.dirname(self.aktif_kayit_yolu)
-        os.makedirs(hedef_klasor, exist_ok=True)
-        hedef = os.path.join(hedef_klasor, f"{temiz_ad}_tamirli.png")
-        motor.cv2_yaz_guvenli(hedef, self.aktif_bgra)
-        self.bilgi_lbl.text = f"KAYDEDİLDİ: {temiz_ad}_tamirli.png"
-
-class AyarPopup(Popup):
-    """Seçilen işlem için parametreleri alan dinamik ayar penceresi."""
-    def __init__(self, baslik, alanlar, on_baslat, **kwargs):
-        super().__init__(**kwargs)
-        self.title = baslik
-        self.size_hint = (0.96, 0.88)
-        self.on_baslat = on_baslat
-        self.degerler = {}
-        self.widgetlar = {}
-
-        ana = BoxLayout(orientation="vertical", spacing=8, padding=8)
-        scroll = ScrollView()
-        form = GridLayout(cols=1, spacing=8, size_hint_y=None)
-        form.bind(minimum_height=form.setter("height"))
-
-        varsayilan_renkler = [
-            (0.16, 0.20, 0.27, 0.95),
-            (0.22, 0.19, 0.28, 0.95),
-            (0.15, 0.24, 0.23, 0.95),
-            (0.25, 0.21, 0.17, 0.95),
-        ]
-
-        for idx, alan in enumerate(alanlar):
-            anahtar = alan["id"]
-            tip = alan["tip"]
-            etiket = alan["etiket"]
-
-            satir = BoxLayout(size_hint_y=None, height="48dp", spacing=6, padding=[6, 4])
-            renk = alan.get("renk_tonu", varsayilan_renkler[idx % len(varsayilan_renkler)])
-            with satir.canvas.before:
-                Color(*renk)
-                satir.bg_rect = RoundedRectangle(pos=satir.pos, size=satir.size, radius=[8])
-            satir.bind(
-                pos=lambda inst, val: setattr(inst.bg_rect, "pos", val),
-                size=lambda inst, val: setattr(inst.bg_rect, "size", val)
-            )
-
-            satir.add_widget(sigan_etiket(etiket, oran=0.44))
-
-            if tip == "metin":
-                ti = TextInput(text=str(alan.get("varsayilan", "")), multiline=False)
-                self.widgetlar[anahtar] = ti
-                satir.add_widget(ti)
-
-            elif tip == "secim":
-                sp = Spinner(text=alan["secenekler"][0], values=alan["secenekler"])
-                sp.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 12, None)))
-                sp.halign = "center"
-                self.widgetlar[anahtar] = sp
-                satir.add_widget(sp)
-
-            elif tip == "klasor" or tip == "dosya":
-                self.degerler[anahtar] = None
-                btn = Button(text="Seç (Dokun)", background_color=(0.25, 0.45, 0.7, 1))
-                btn.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 10, None)))
-                btn.halign = "center"
-                filtre = alan.get("filtre", None)
-                btn.bind(
-                    on_release=lambda inst, k=anahtar, m=tip, f=filtre: DosyaSeciciPopup(
-                        secim_modu=m,
-                        filtre=f,
-                        on_secim=lambda yol, kk=k, bb=inst: self._yol_secildi(kk, bb, yol)
-                    ).open()
-                )
-                satir.add_widget(btn)
-
-            elif tip == "renk":
-                varsayilan_rgb = alan.get("varsayilan", (255, 255, 255))
-                self.degerler[anahtar] = varsayilan_rgb
-                r, g, b = varsayilan_rgb
-                btn = Button(
-                    text=f"{r},{g},{b}",
-                    background_normal="",
-                    background_color=(r / 255.0, g / 255.0, b / 255.0, 1),
-                    color=(0, 0, 0, 1) if sum(varsayilan_rgb) > 382 else (1, 1, 1, 1)
-                )
-                btn.bind(
-                    on_release=lambda inst, k=anahtar: RenkSeciciPopup(
-                        on_renk_secildi=lambda rgb, kk=k, bb=inst: self._renk_secildi(kk, bb, rgb)
-                    ).open()
-                )
-                satir.add_widget(btn)
-
-            form.add_widget(satir)
-
-        scroll.add_widget(form)
-        ana.add_widget(scroll)
-
-        alt = BoxLayout(size_hint_y=None, height="48dp", spacing=8)
-        btn_iptal = Button(text="İptal", background_color=(0.7, 0.2, 0.2, 1))
-        btn_ok = Button(text="BAŞLAT", background_color=(0.15, 0.65, 0.3, 1), bold=True)
-        btn_iptal.bind(on_release=lambda *a: self.dismiss())
-        btn_ok.bind(on_release=self._calistir)
-        alt.add_widget(btn_iptal)
-        alt.add_widget(btn_ok)
-        ana.add_widget(alt)
-
-        self.content = ana
-
-    def _yol_secildi(self, anahtar, buton, yol):
-        self.degerler[anahtar] = yol
-        ad = os.path.basename(yol) or yol
-        if os.path.isfile(yol) and yol.lower().endswith(motor.DESTEKLENEN_VIDEOLAR):
-            bilgi = motor.video_bilgisi_al(yol)
-            if bilgi:
-                ad = f"{ad} ({bilgi})"
-        buton.text = ad
-
-    def _renk_secildi(self, anahtar, buton, rgb):
-        self.degerler[anahtar] = rgb
-        r, g, b = rgb
-        buton.background_color = (r / 255.0, g / 255.0, b / 255.0, 1)
-        buton.color = (0, 0, 0, 1) if (r * 299 + g * 587 + b * 114) / 1000 > 128 else (1, 1, 1, 1)
-        buton.text = f"{r},{g},{b}"
-
-    def _calistir(self, *args):
-        for k, w in self.widgetlar.items():
-            self.degerler[k] = w.text.strip()
-        self.dismiss()
-        if self.on_baslat:
-            self.on_baslat(self.degerler)
-
-class AnimasyonOnizlemePopup(Popup):
-    """Üretilen animasyon karelerini şeffaf dama tahtası üzerinde GIF gibi döngüde oynatır."""
-    def __init__(self, kareler_rgba, **kwargs):
-        super().__init__(**kwargs)
-        self.title = "Canlı Animasyon Önizleme (GIF Döngüsü)"
-        self.size_hint = (0.94, 0.85)
-        self.dokular = []
-        self.indeks = 0
-        self.hiz_secenekleri = [(0.16, "Yavaş"), (0.10, "Normal"), (0.05, "Hızlı")]
-        self.hiz_idx = 1
-        self._ev = None
-
-        for rgba in kareler_rgba:
-            h, w = rgba.shape[:2]
-            tex = Texture.create(size=(w, h), colorfmt="rgba")
-            tex.blit_buffer(rgba.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
-            self.dokular.append(tex)
-
-        ana = BoxLayout(orientation="vertical", spacing=6, padding=6)
-        self.bilgi_lbl = Label(text=f"Toplam {len(self.dokular)} kare oynatılıyor...", size_hint_y=None, height="28dp", bold=True, font_size="13sp")
-        ana.add_widget(self.bilgi_lbl)
-
-        self.tuval_kutusu = BoxLayout(size_hint_y=1)
-        with self.tuval_kutusu.canvas.before:
-            Color(1, 1, 1, 1)
-            self.dama_rect = Rectangle(pos=self.tuval_kutusu.pos, size=self.tuval_kutusu.size)
-        self.tuval_kutusu.bind(pos=self._dama_guncelle, size=self._dama_guncelle)
-
-        self.img_widget = KivyImage(allow_stretch=True, keep_ratio=True)
-        self.tuval_kutusu.add_widget(self.img_widget)
-        ana.add_widget(self.tuval_kutusu)
-
-        alt = BoxLayout(size_hint_y=None, height="44dp", spacing=6)
-        self.btn_hiz = Button(text="Hız: Normal", background_color=(0.25, 0.45, 0.70, 1))
-        btn_kapat = Button(text="Kapat (Ayarlara Dön)", background_color=(0.75, 0.25, 0.25, 1), bold=True)
-
-        self.btn_hiz.bind(on_release=self._hiz_degistir)
-        btn_kapat.bind(on_release=lambda *a: self.dismiss())
-
-        alt.add_widget(self.btn_hiz)
-        alt.add_widget(btn_kapat)
-        ana.add_widget(alt)
-
-        self.content = ana
-        if self.dokular:
-            self.img_widget.texture = self.dokular[0]
-            self._oynatmayi_baslat()
-
-    def _dama_guncelle(self, inst, val):
-        self.dama_rect.pos = inst.pos
-        self.dama_rect.size = inst.size
+        from jnius import autoclass
+        Build_VERSION = autoclass("android.os.Build$VERSION")
+        sdk = Build_VERSION.SDK_INT
         try:
-            yy, xx = np.indices((64, 64))
-            desen = ((xx // 8) + (yy // 8)) % 2
-            doku_arr = np.where(desen[:, :, None] == 0, 210, 155).astype(np.uint8)
-            doku_rgb = np.repeat(doku_arr, 3, axis=2)
-
-            tex = Texture.create(size=(64, 64), colorfmt="rgb")
-            tex.wrap = "repeat"
-            tex.blit_buffer(doku_rgb.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
-            self.dama_rect.texture = tex
-            self.dama_rect.tex_coords = (0, 0, max(1, inst.width / 64.0), 0, max(1, inst.width / 64.0), max(1, inst.height / 64.0), 0, max(1, inst.height / 64.0))
+            from android.permissions import request_permissions, Permission
+            if sdk >= 33:
+                request_permissions(["android.permission.READ_MEDIA_IMAGES"])
+            else:
+                request_permissions([Permission.READ_EXTERNAL_STORAGE, Permission.WRITE_EXTERNAL_STORAGE])
         except Exception:
             pass
 
-    def _oynatmayi_baslat(self):
-        if self._ev:
-            self._ev.cancel()
-        sure, _ = self.hiz_secenekleri[self.hiz_idx]
-        self._ev = Clock.schedule_interval(self._sonraki_kare, sure)
+        if sdk >= 30:
+            Environment = autoclass("android.os.Environment")
+            if not Environment.isExternalStorageManager():
+                Intent = autoclass("android.content.Intent")
+                Settings = autoclass("android.provider.Settings")
+                Uri = autoclass("android.net.Uri")
+                PythonActivity = autoclass("org.kivy.android.PythonActivity")
+                activity = PythonActivity.mActivity
+                if activity:
+                    uri = Uri.parse(f"package:{activity.getPackageName()}")
+                    try:
+                        activity.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, uri))
+                    except Exception:
+                        activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+    except Exception:
+        pass
 
-    def _sonraki_kare(self, dt):
-        if not self.dokular:
-            return
-        self.indeks = (self.indeks + 1) % len(self.dokular)
-        self.img_widget.texture = self.dokular[self.indeks]
-        self.bilgi_lbl.text = f"Kare: {self.indeks + 1} / {len(self.dokular)}"
 
-    def _hiz_degistir(self, *a):
-        self.hiz_idx = (self.hiz_idx + 1) % len(self.hiz_secenekleri)
-        _, ad = self.hiz_secenekleri[self.hiz_idx]
-        self.btn_hiz.text = f"Hız: {ad}"
-        self._oynatmayi_baslat()
+class DosyaSeciciPopup(Popup):
+    def __init__(self, secim_modu="klasor", filtre=None, on_secim=None, **kwargs):
+        super().__init__(**kwargs)
+        self.title = "Klasör Seçin" if secim_modu == "klasor" else "Resim Seçin"
+        self.size_hint = (0.96, 0.92)
+        self.secim_modu = secim_modu
+        self.on_secim = on_secim
+        self.filtre = tuple(f.replace("*", "").lower() for f in filtre) if filtre else None
+        self.mevcut_yol = BASLANGIC_DIZINI if os.path.exists(BASLANGIC_DIZINI) else os.getcwd()
+        self.secili_dosya = None
 
-    def on_dismiss(self):
-        if self._ev:
-            self._ev.cancel()
-        super().on_dismiss()
-
-class MedyaStudyosuApp(App):
-    def build(self):
-        self.title = "Medya Stüdyosu"
-        self.islem_devam_ediyor = False
-        Window.bind(on_keyboard=self._geri_tusu_yakala)
-        Clock.schedule_once(lambda dt: android_izinlerini_iste(self.log), 0.5)
-        Clock.schedule_once(lambda dt: ekrani_acik_tut(True), 0.8)
-
-        ana = BoxLayout(orientation="vertical", padding=8, spacing=6)
-
-        baslik = Label(
-            text="MEDYA STÜDYOSU",
-            size_hint_y=None, height="36dp", bold=True, font_size="17sp", halign="center"
+        ana = BoxLayout(orientation="vertical", spacing=6, padding=6)
+        self.yol_lbl = Label(
+            text=self.mevcut_yol, size_hint_y=None, height="34dp",
+            font_size="13sp", halign="left", valign="middle", bold=True, color=(0.4, 0.85, 1.0, 1)
         )
-        baslik.bind(size=lambda inst, val: setattr(inst, "text_size", val))
-        ana.add_widget(baslik)
+        self.yol_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 10, None)))
+        ana.add_widget(self.yol_lbl)
 
-        scroll_menu = ScrollView(size_hint_y=0.76)
-        izgara = GridLayout(cols=1, spacing=4, size_hint_y=None)
-        izgara.bind(minimum_height=izgara.setter("height"))
+        self.scroll = ScrollView()
+        self.liste_izgara = GridLayout(cols=1, spacing=3, size_hint_y=None)
+        self.liste_izgara.bind(minimum_height=self.liste_izgara.setter("height"))
+        self.scroll.add_widget(self.liste_izgara)
+        ana.add_widget(self.scroll)
 
-        menuler = [
-            (" • 1. Arka Planı Şeffaf Yap", self.menu_1_seffaf),
-            (" • 2. Kenar Kırpma (Toplu)", self.menu_2_kirp),
-            (" • 3. Dosya Adından Metin Sil", self.menu_3_isim),
-            (" • 4. GIF -> PNG Karelerine Ayır", self.menu_4_gif_ayir),
-            (" • 5. GIF Roket Odakla / Ortala", self.menu_5_roket),
-            (" • 6. Döndür ve Aynala", self.menu_6_dondur),
-            (" • 7. Maske & Düz Arka Plan", self.menu_7_maske),
-            (" • 8. Orantılı Boyutlandır", self.menu_8_boyut),
-            (" • 9. Resimlerden GIF Üret", self.menu_9_gif_yap),
-            (" • 10. Kanvas (Tuval) Genişlet", self.menu_10_kanvas),
-            (" • 11. Renk Seçici & RGB Sürgü", self.menu_11_renk),
-            (" • 12. Video -> PNG Karelerine Ayır", self.menu_12_video),
-            (" • 13. Bölgesel Esnetme / Yüzgeç Animatörü", self.menu_13_bolgesel_anim),
-            (" • 14. Manuel Kare Hizalayıcı (Sanal Izgara)", self.menu_14_manuel_hizala),
-            (" • 15. Şeffaf Resim Kalıntı Silgisi (Manuel)", self.menu_15_seffaf_silgi),
-            (" • 16. Şeffaf Alan Boyama & Damlalık", self.menu_16_seffaf_boyama),
+        alt = BoxLayout(size_hint_y=None, height="46dp", spacing=6)
+        btn_iptal = Button(text="İptal", background_color=(0.7, 0.2, 0.2, 1))
+        btn_sec = Button(text="SEÇİMİ ONAYLA", background_color=(0.2, 0.65, 0.3, 1), bold=True)
+        btn_iptal.bind(on_release=lambda *a: self.dismiss())
+        btn_sec.bind(on_release=self._onayla)
+        alt.add_widget(btn_iptal)
+        alt.add_widget(btn_sec)
+        ana.add_widget(alt)
+
+        self.content = ana
+        self._listeyi_yenile()
+
+    def _listeyi_yenile(self):
+        self.liste_izgara.clear_widgets()
+        self.yol_lbl.text = f"Konum: {self.mevcut_yol}"
+        self.secili_dosya = None
+
+        satir_renkleri = [
+            (0.18, 0.23, 0.30, 1),
+            (0.24, 0.21, 0.31, 1),
+            (0.17, 0.26, 0.25, 1),
+            (0.27, 0.23, 0.19, 1),
         ]
 
-        buton_renkleri = [
-            (0.18, 0.28, 0.38, 1),
-            (0.24, 0.22, 0.36, 1),
-            (0.17, 0.31, 0.27, 1),
-            (0.32, 0.24, 0.18, 1),
-        ]
+        norm_mevcut = os.path.normpath(self.mevcut_yol)
+        norm_baslangic = os.path.normpath(BASLANGIC_DIZINI)
+        ust_yol = os.path.dirname(norm_mevcut)
 
-        def guvenli_menu_ac(fn):
-            try:
-                fn()
-            except Exception as e:
-                self.log(f"MENÜ HATASI: {e}")
-
-        for idx, (yazi, fonksiyon) in enumerate(menuler):
-            btn = Button(
-                text=yazi, size_hint_y=None, height="42dp",
-                background_color=buton_renkleri[idx % len(buton_renkleri)],
-                halign="left", valign="middle"
+        if norm_mevcut != norm_baslangic and ust_yol and ust_yol != norm_mevcut and len(norm_mevcut) > len(norm_baslangic):
+            btn_ust = Button(
+                text="[ ... ]  Üst Klasöre Çık", size_hint_y=None, height="42dp",
+                background_normal="", background_color=(0.32, 0.22, 0.22, 1),
+                halign="left", valign="middle", bold=True
             )
-            btn.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 24, None)))
-            btn.bind(on_release=lambda inst, fn=fonksiyon: guvenli_menu_ac(fn))
-            izgara.add_widget(btn)
+            btn_ust.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 20, None)))
+            btn_ust.bind(on_release=lambda *a: self._klasore_gir(ust_yol))
+            self.liste_izgara.add_widget(btn_ust)
 
-        scroll_menu.add_widget(izgara)
-        ana.add_widget(scroll_menu)
+        try:
+            icerik = os.listdir(self.mevcut_yol)
+        except Exception:
+            icerik = []
 
-        log_baslik = BoxLayout(size_hint_y=None, height="28dp")
-        log_baslik.add_widget(sigan_etiket("İşlem Günlüğü:", oran=0.75, kalin=True))
-        btn_temizle = Button(text="Temizle", size_hint_x=0.25)
-        btn_temizle.bind(on_release=lambda *a: setattr(self.log_lbl, "text", ""))
-        log_baslik.add_widget(btn_temizle)
-        ana.add_widget(log_baslik)
+        klasorler = sorted([f for f in icerik if os.path.isdir(os.path.join(self.mevcut_yol, f)) and not f.startswith(".")], key=str.lower)
+        dosyalar = []
+        if self.secim_modu == "dosya":
+            for f in sorted(icerik, key=str.lower):
+                tam = os.path.join(self.mevcut_yol, f)
+                if os.path.isfile(tam) and (not self.filtre or f.lower().endswith(self.filtre)):
+                    dosyalar.append(f)
 
-        self.scroll_log = ScrollView(size_hint_y=0.24, do_scroll_x=False, do_scroll_y=True)
-        self.log_lbl = Label(
-            text="Hazır. Bir işlem seçin...\n", size_hint_y=None,
-            halign="left", valign="top", font_size="13sp"
+        idx = 0
+        for k in klasorler:
+            tam_yol = os.path.join(self.mevcut_yol, k)
+            renk = satir_renkleri[idx % len(satir_renkleri)]
+            btn = Button(
+                text=f"[+]  {k}/", size_hint_y=None, height="42dp",
+                background_normal="", background_color=renk,
+                color=(1.0, 0.92, 0.55, 1), halign="left", valign="middle"
+            )
+            btn.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 20, None)))
+            btn.bind(on_release=lambda *a, p=tam_yol: self._klasore_gir(p))
+            self.liste_izgara.add_widget(btn)
+            idx += 1
+
+        self.dosya_butonlari = []
+        for d in dosyalar:
+            tam_yol = os.path.join(self.mevcut_yol, d)
+            renk = satir_renkleri[idx % len(satir_renkleri)]
+            btn = Button(
+                text=f"  •  {d}", size_hint_y=None, height="42dp",
+                background_normal="", background_color=renk,
+                color=(0.95, 0.95, 0.95, 1), halign="left", valign="middle"
+            )
+            btn.orig_color = renk
+            btn.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 20, None)))
+            btn.bind(on_release=lambda inst, p=tam_yol: self._dosya_isaretle(inst, p))
+            self.liste_izgara.add_widget(btn)
+            self.dosya_butonlari.append(btn)
+            idx += 1
+
+    def _klasore_gir(self, yeni_yol):
+        self.mevcut_yol = yeni_yol
+        self._listeyi_yenile()
+
+    def _dosya_isaretle(self, secilen_btn, yol):
+        self.secili_dosya = yol
+        for b in self.dosya_butonlari:
+            b.background_color = (0.15, 0.55, 0.30, 1) if b == secilen_btn else b.orig_color
+
+    def _onayla(self, *args):
+        if self.secim_modu == "klasor":
+            if self.on_secim:
+                self.on_secim(self.mevcut_yol)
+            self.dismiss()
+        elif self.secili_dosya and os.path.isfile(self.secili_dosya):
+            if self.on_secim:
+                self.on_secim(self.secili_dosya)
+            self.dismiss()
+
+
+class DokunmatikResimDamlalik(KivyImage):
+    def __init__(self, pil_img, renk_callback, **kwargs):
+        super().__init__(**kwargs)
+        self.pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
+        self.renk_callback = renk_callback
+        self.allow_stretch = True
+        self.keep_ratio = True
+
+        w, h = self.pil_img.size
+        tex = Texture.create(size=(w, h), colorfmt="rgb")
+        tex.blit_buffer(self.pil_img.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
+        tex.flip_vertical()
+        self.texture = tex
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos):
+            self._piksel_oku(touch.pos)
+            return True
+        return super().on_touch_down(touch)
+
+    def on_touch_move(self, touch):
+        if self.collide_point(*touch.pos):
+            self._piksel_oku(touch.pos)
+            return True
+        return super().on_touch_move(touch)
+
+    def _piksel_oku(self, pos):
+        nw, nh = self.norm_image_size
+        if nw <= 0 or nh <= 0:
+            return
+        img_x = self.center_x - nw / 2.0
+        img_y = self.center_y - nh / 2.0
+        rel_x = (pos[0] - img_x) / nw
+        rel_y = (pos[1] - img_y) / nh
+        if 0.0 <= rel_x <= 1.0 and 0.0 <= rel_y <= 1.0:
+            pw, ph = self.pil_img.size
+            px = min(pw - 1, max(0, int(rel_x * pw)))
+            py = min(ph - 1, max(0, int((1.0 - rel_y) * ph)))
+            rgb = self.pil_img.getpixel((px, py))
+            self.renk_callback(rgb)
+
+
+class RenkSeciciPopup(Popup):
+    """RGBA (Kırmızı, Yeşil, Mavi + Saydamlık/Alpha) destekli renk seçici."""
+    def __init__(self, mevcut_rgba=(255, 0, 0, 255), on_renk_secildi=None, **kwargs):
+        super().__init__(**kwargs)
+        self.title = "Renk & Saydamlık (RGBA) Paleti"
+        self.size_hint = (0.96, 0.94)
+        self.on_renk_secildi = on_renk_secildi
+        self.secilen_rgba = list(mevcut_rgba)
+
+        self.ana = BoxLayout(orientation="vertical", spacing=6, padding=8)
+
+        self.onizleme_btn = Button(
+            text="", size_hint_y=None, height="46dp",
+            background_normal="", bold=True
         )
-        self.log_lbl.bind(texture_size=lambda inst, val: setattr(inst, "height", val[1]))
-        self.log_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 12, None)))
-        self.scroll_log.add_widget(self.log_lbl)
-        ana.add_widget(self.scroll_log)
+        self.ana.add_widget(self.onizleme_btn)
 
-        return ana
+        surgu_alani = GridLayout(cols=2, size_hint_y=None, height="145dp", spacing=4)
+        self.sliders = {}
+        kanallar = [
+            ("Kırmızı (R):", 0, (1, 0.3, 0.3, 1)),
+            ("Yeşil (G):", 1, (0.3, 1, 0.4, 1)),
+            ("Mavi (B):", 2, (0.3, 0.6, 1, 1)),
+            ("Opaklık (A):", 3, (0.85, 0.85, 0.85, 1))
+        ]
+        for ad, idx, renk in kanallar:
+            lbl = Label(text=ad, size_hint_x=0.36, color=renk, bold=True)
+            sld = Slider(min=0, max=255, value=self.secilen_rgba[idx], step=1)
+            sld.bind(value=self._surguden_guncelle)
+            self.sliders[idx] = sld
+            surgu_alani.add_widget(lbl)
+            surgu_alani.add_widget(sld)
+        self.ana.add_widget(surgu_alani)
+
+        orta_bar = BoxLayout(size_hint_y=None, height="42dp", spacing=6)
+        self.kod_input = TextInput(hint_text="#FF0080 veya 255,0,128", multiline=False)
+        btn_uygula = Button(text="Uygula", size_hint_x=0.28)
+        btn_uygula.bind(on_release=self._koddan_uygula)
+        btn_resim = Button(text="Resimden Seç", size_hint_x=0.42, background_color=(0.2, 0.45, 0.8, 1))
+        btn_resim.bind(on_release=self._resim_ac)
+        orta_bar.add_widget(self.kod_input)
+        orta_bar.add_widget(btn_uygula)
+        orta_bar.add_widget(btn_resim)
+        self.ana.add_widget(orta_bar)
+
+        self.resim_kutusu = BoxLayout()
+        bilgi_lbl = Label(
+            text="Başka bir resimden renk almak için 'Resimden Seç' butonuna dokunun.",
+            halign="center", valign="middle"
+        )
+        bilgi_lbl.bind(width=lambda inst, val: setattr(inst, "text_size", (val - 20, None)))
+        self.resim_kutusu.add_widget(bilgi_lbl)
+        self.ana.add_widget(self.resim_kutusu)
+
+        alt_bar = BoxLayout(size_hint_y=None, height="48dp", spacing=6)
+        btn_iptal = Button(text="İptal", background_color=(0.7, 0.2, 0.2, 1))
+        btn_onay = Button(text="BU RENGİ ONAYLA", background_color=(0.2, 0.65, 0.3, 1), bold=True)
+        btn_iptal.bind(on_release=lambda *a: self.dismiss())
+        btn_onay.bind(on_release=self._onayla)
+        alt_bar.add_widget(btn_iptal)
+        alt_bar.add_widget(btn_onay)
+        self.ana.add_widget(alt_bar)
+
+        self.content = self.ana
+        self._rengi_ayarla(tuple(self.secilen_rgba), surgu_guncelle=False)
+
+    def _surguden_guncelle(self, *args):
+        rgba = (
+            int(self.sliders[0].value),
+            int(self.sliders[1].value),
+            int(self.sliders[2].value),
+            int(self.sliders[3].value)
+        )
+        self._rengi_ayarla(rgba, surgu_guncelle=False)
+
+    def _rengi_ayarla(self, rgba, surgu_guncelle=True):
+        if len(rgba) == 3:
+            rgba = (rgba[0], rgba[1], rgba[2], int(self.sliders[3].value))
+        self.secilen_rgba = list(rgba)
+        r, g, b, a = rgba
+        if surgu_guncelle:
+            for i in range(4):
+                self.sliders[i].value = rgba[i]
+        hex_k = rgb_to_hex((r, g, b))
+        parlak = (r * 299 + g * 587 + b * 114) / 1000 > 128
+        self.onizleme_btn.background_color = (r / 255.0, g / 255.0, b / 255.0, max(0.15, a / 255.0))
+        self.onizleme_btn.color = (0, 0, 0, 1) if parlak else (1, 1, 1, 1)
+        yuzde = int((a / 255.0) * 100)
+        self.onizleme_btn.text = f"RGBA: {r},{g},{b},{a} (%{yuzde}) | {hex_k}"
+
+    def _koddan_uygula(self, *args):
+        metin = self.kod_input.text.replace("#", "").strip()
+        try:
+            if len(metin) == 6 and "," not in metin:
+                rgb = (int(metin[0:2], 16), int(metin[2:4], 16), int(metin[4:6], 16))
+                self._rengi_ayarla(rgb)
+            else:
+                parcalar = list(map(int, metin.split(",")))
+                if len(parcalar) in (3, 4) and all(0 <= c <= 255 for c in parcalar):
+                    self._rengi_ayarla(tuple(parcalar))
+        except Exception:
+            pass
+
+    def _resim_ac(self, *args):
+        DosyaSeciciPopup(
+            secim_modu="dosya",
+            filtre=["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"],
+            on_secim=self._resmi_yukle
+        ).open()
+
+    def _resmi_yukle(self, yol):
+        try:
+            pil_img = ImageOps.exif_transpose(PILImage.open(yol))
+            pil_img.thumbnail((800, 800))
+            self.resim_kutusu.clear_widgets()
+            self.resim_kutusu.add_widget(DokunmatikResimDamlalik(pil_img, self._rengi_ayarla))
+        except Exception as e:
+            self.resim_kutusu.clear_widgets()
+            self.resim_kutusu.add_widget(Label(text=f"Resim yüklenemedi: {e}"))
+
+    def _onayla(self, *args):
+        if self.on_renk_secildi:
+            self.on_renk_secildi(tuple(self.secilen_rgba))
+        self.dismiss()
+
+
+class BoyamaTuvali(Widget):
+    """Şeffaf PNG üzerinde çizim, simetri (ayna), metin ekleme ve kes/kopyala/yapıştır tuvali."""
+    def __init__(self, renk_degisti_cb=None, durum_cb=None, **kwargs):
+        super().__init__(**kwargs)
+        self.renk_degisti_cb = renk_degisti_cb
+        self.durum_cb = durum_cb
+        self.pil_img = None
+        self.gecmis = []
+        self.tex = None
+        self.dama_tex = None
+        self.resim_w = 100
+        self.resim_h = 100
+
+        self.mod = "firca"
+        self.simetri_modu = "yok"  # "yok", "yatay", "dikey"
+        self.aktif_renk = (255, 0, 0, 255)
+        self.firca_yaricap = 12
+        self.sekil_dolu = True
+        self.kenar_sayisi = 5
+        self.zoom = 1.0
+        self.pan_x = 0.0
+        self.pan_y = 0.0
+
+        self.cokgen_noktalar = []
+        self.sekil_baslangic = None
+        self.sekil_bitis = None
+        self.secim_kutu = None
+        self.pano_img = None
+        self.yapistirma_bekliyor = False
+
+        self._son_nokta = None
+        self._son_ekran_pos = None
+        self._imlec_pos = None
+        self._dama_olustur()
+        self.bind(pos=self._ciz, size=self._ciz)
+
+    def _dama_olustur(self):
+        boyut = 32
+        dama = PILImage.new("RGB", (boyut, boyut), (205, 205, 205))
+        for y in range(boyut):
+            for x in range(boyut):
+                if (x // 16 + y // 16) % 2 == 1:
+                    dama.putpixel((x, y), (145, 145, 145))
+        tex = Texture.create(size=(boyut, boyut), colorfmt="rgb")
+        tex.blit_buffer(dama.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
+        tex.wrap = 'repeat'
+        self.dama_tex = tex
+
+    def resim_yukle(self, pil_img):
+        rgba = ImageOps.exif_transpose(pil_img).convert("RGBA")
+        self.pil_img = rgba
+        self.gecmis = []
+        self.cokgen_noktalar = []
+        self.secim_kutu = None
+        self.yapistirma_bekliyor = False
+        self.zoom = 1.0
+        self.pan_x = 0.0
+        self.pan_y = 0.0
+        self.resim_w, self.resim_h = self.pil_img.size
+        self._doku_guncelle()
+
+    def zoom_ayarla(self, yeni_zoom):
+        self.zoom = max(1.0, min(6.0, float(yeni_zoom)))
+        if self.zoom == 1.0:
+            self.pan_x = 0.0
+            self.pan_y = 0.0
+        self._ciz()
+
+    def _doku_guncelle(self):
+        if self.pil_img is None:
+            return
+        tex = Texture.create(size=(self.resim_w, self.resim_h), colorfmt="rgba")
+        tex.blit_buffer(self.pil_img.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
+        tex.flip_vertical()
+        self.tex = tex
+        self._ciz()
+
+    def _tuval_olcegi(self):
+        if self.width <= 0 or self.height <= 0 or self.resim_w <= 0 or self.resim_h <= 0:
+            return 1.0, 0, 0, 100, 100
+        temel_oran = min(self.width / float(self.resim_w), self.height / float(self.resim_h))
+        oran = temel_oran * self.zoom
+        gw = self.resim_w * oran
+        gh = self.resim_h * oran
+        gx = self.x + (self.width - gw) / 2.0 + self.pan_x
+        gy = self.y + (self.height - gh) / 2.0 + self.pan_y
+        return oran, gx, gy, gw, gh
+
+    def _ekrandan_resme(self, pos):
+        oran, gx, gy, gw, gh = self._tuval_olcegi()
+        if gw <= 0 or gh <= 0:
+            return None
+        rx = int((pos[0] - gx) / oran)
+        ry = int((gh - (pos[1] - gy)) / oran)
+        if 0 <= rx < self.resim_w and 0 <= ry < self.resim_h:
+            return (rx, ry)
+        return None
+
+    def _resimden_ekrana(self, rx, ry):
+        oran, gx, gy, gw, gh = self._tuval_olcegi()
+        return (gx + rx * oran, gy + gh - (ry * oran))
+
+    def _ayna_noktasi(self, pt):
+        if self.simetri_modu == "yatay":
+            return (self.resim_w - 1 - pt[0], pt[1])
+        elif self.simetri_modu == "dikey":
+            return (pt[0], self.resim_h - 1 - pt[1])
+        return None
+
+    def _gecmise_ekle(self):
+        if len(self.gecmis) >= 20:
+            self.gecmis.pop(0)
+        self.gecmis.append(self.pil_img.copy())
+
+    def _renk_al(self, pt):
+        if self.pil_img is None:
+            return
+        r, g, b, a = self.pil_img.getpixel(pt)
+        if a > 0:
+            self.aktif_renk = (r, g, b, a)
+            if self.renk_degisti_cb:
+                self.renk_degisti_cb(self.aktif_renk)
+
+    def _katmanli_ciz(self, cizim_fn):
+        """Yarı saydam (Alpha < 255) çizimlerde renk birikmesini ve kararmayı önler."""
+        if self.aktif_renk[3] == 255:
+            cizim = ImageDraw.Draw(self.pil_img)
+            cizim_fn(cizim)
+        else:
+            gecici = PILImage.new("RGBA", (self.resim_w, self.resim_h), (0, 0, 0, 0))
+            cizim = ImageDraw.Draw(gecici)
+            cizim_fn(cizim)
+            self.pil_img = PILImage.alpha_composite(self.pil_img, gecici)
+
+    def _kalem_ciz(self, p1, p2):
+        if self.pil_img is None:
+            return
+        kalinlik = max(1, min(6, int(self.firca_yaricap // 4) + 1))
+
+        def _uygula(cizim):
+            cizim.line([p1, p2], fill=self.aktif_renk, width=kalinlik)
+            if self.simetri_modu != "yok":
+                cizim.line([self._ayna_noktasi(p1), self._ayna_noktasi(p2)], fill=self.aktif_renk, width=kalinlik)
+
+        self._katmanli_ciz(_uygula)
+        self._doku_guncelle()
+
+    def _firca_ciz(self, p1, p2, silgi=False):
+        if self.pil_img is None:
+            return
+        cap = max(1, int(self.firca_yaricap))
+        if silgi:
+            cizim = ImageDraw.Draw(self.pil_img)
+            renk = (0, 0, 0, 0)
+            cizim.line([p1, p2], fill=renk, width=cap * 2)
+            cizim.ellipse([p2[0] - cap, p2[1] - cap, p2[0] + cap, p2[1] + cap], fill=renk)
+            if self.simetri_modu != "yok":
+                ap1, ap2 = self._ayna_noktasi(p1), self._ayna_noktasi(p2)
+                cizim.line([ap1, ap2], fill=renk, width=cap * 2)
+                cizim.ellipse([ap2[0] - cap, ap2[1] - cap, ap2[0] + cap, ap2[1] + cap], fill=renk)
+        else:
+            def _uygula(cizim):
+                cizim.line([p1, p2], fill=self.aktif_renk, width=cap * 2)
+                cizim.ellipse([p2[0] - cap, p2[1] - cap, p2[0] + cap, p2[1] + cap], fill=self.aktif_renk)
+                if self.simetri_modu != "yok":
+                    ap1, ap2 = self._ayna_noktasi(p1), self._ayna_noktasi(p2)
+                    cizim.line([ap1, ap2], fill=self.aktif_renk, width=cap * 2)
+                    cizim.ellipse([ap2[0] - cap, ap2[1] - cap, ap2[0] + cap, ap2[1] + cap], fill=self.aktif_renk)
+            self._katmanli_ciz(_uygula)
+        self._doku_guncelle()
+
+    def _kova_doldur(self, pt):
+        if self.pil_img is None:
+            return
+        self._gecmise_ekle()
+        ImageDraw.floodfill(self.pil_img, pt, self.aktif_renk, thresh=25)
+        if self.simetri_modu != "yok":
+            ImageDraw.floodfill(self.pil_img, self._ayna_noktasi(pt), self.aktif_renk, thresh=25)
+        self._doku_guncelle()
+
+    def _duzgun_cokgen_koseleri(self, merkez, bitis, kenar):
+        cx, cy = merkez
+        bx, by = bitis
+        r = math.hypot(bx - cx, by - cy)
+        bas_aci = math.atan2(by - cy, bx - cx)
+
+        if kenar < 0:
+            uc_sayisi = abs(kenar)
+            noktalar = []
+            for i in range(uc_sayisi * 2):
+                yaricap = r if i % 2 == 0 else r * 0.42
+                aci = bas_aci + (math.pi * i / uc_sayisi)
+                noktalar.append((int(cx + yaricap * math.cos(aci)), int(cy + yaricap * math.sin(aci))))
+            return noktalar
+
+        return [
+            (
+                int(cx + r * math.cos(bas_aci + (2.0 * math.pi * i / kenar))),
+                int(cy + r * math.sin(bas_aci + (2.0 * math.pi * i / kenar)))
+            )
+            for i in range(kenar)
+        ]
+
+    def _ic_kontur_poligon_ciz(self, cizim, pts, kalinlik):
+        """Çokgenin dış sınırını koruyarak kenar kalınlığını içe doğru keskin köşelerle çizer."""
+        from PIL import ImageFilter, ImageChops
+
+        if self.sekil_dolu or kalinlik <= 1:
+            if self.sekil_dolu:
+                cizim.polygon(pts, fill=self.aktif_renk, outline=self.aktif_renk)
+            else:
+                cizim.polygon(pts, outline=self.aktif_renk)
+            return
+
+        # 1. Dış sınırı tam keskin doldurulmuş maske oluştur
+        dis_maske = PILImage.new("L", (self.resim_w, self.resim_h), 0)
+        ImageDraw.Draw(dis_maske).polygon(pts, fill=255)
+
+        # 2. Maskeyi kalınlık kadar içeri doğru aşındır (tek sayı çekirdek boyutu)
+        cekirdek = max(3, (kalinlik * 2) - 1)
+        ic_maske = dis_maske.filter(ImageFilter.MinFilter(cekirdek))
+
+        # 3. Dış maskeden iç maskeyi çıkararak sadece iç çerçeveyi elde et
+        cerceve_maske = ImageChops.subtract(dis_maske, ic_maske)
+
+        # 4. Elde edilen keskin çerçeveyi aktif renkle hedef katmana bas
+        renk_katmani = PILImage.new("RGBA", (self.resim_w, self.resim_h), self.aktif_renk)
+        hedef_img = cizim._image
+        hedef_img.paste(renk_katmani, (0, 0), cerceve_maske)
+
+    def _sekil_uygula(self):
+        if self.pil_img is None or not self.sekil_baslangic or not self.sekil_bitis:
+            return
+        self._gecmise_ekle()
+        kalinlik = max(1, min(18, int(self.firca_yaricap // 2) + 1))
+
+        def _tek_sekil(cizim, bas, bit):
+            if self.mod == "daire":
+                cx, cy = bas
+                bx, by = bit
+                r = int(math.hypot(bx - cx, by - cy))
+                if r >= 2:
+                    if self.sekil_dolu:
+                        cizim.ellipse([cx - r, cy - r, cx + r, cy + r], fill=self.aktif_renk, outline=self.aktif_renk)
+                    else:
+                        cizim.ellipse([cx - r, cy - r, cx + r, cy + r], outline=self.aktif_renk, width=kalinlik)
+            elif self.mod == "duzgun":
+                if math.hypot(bit[0] - bas[0], bit[1] - bas[1]) >= 2:
+                    pts = self._duzgun_cokgen_koseleri(bas, bit, self.kenar_sayisi)
+                    self._ic_kontur_poligon_ciz(cizim, pts, kalinlik)
+
+        def _uygula(cizim):
+            _tek_sekil(cizim, self.sekil_baslangic, self.sekil_bitis)
+            if self.simetri_modu != "yok":
+                _tek_sekil(cizim, self._ayna_noktasi(self.sekil_baslangic), self._ayna_noktasi(self.sekil_bitis))
+
+        self._katmanli_ciz(_uygula)
+        self.sekil_baslangic = None
+        self.sekil_bitis = None
+        self._doku_guncelle()
+
+    def cokgen_tamamla(self):
+        if self.pil_img is None or len(self.cokgen_noktalar) < 3:
+            if self.durum_cb:
+                self.durum_cb("Serbest çokgen için en az 3 köşe seçin!")
+            return False
+        self._gecmise_ekle()
+        kalinlik = max(1, min(18, int(self.firca_yaricap // 2) + 1))
+        pts = list(self.cokgen_noktalar)
+
+        def _uygula(cizim):
+            self._ic_kontur_poligon_ciz(cizim, pts, kalinlik)
+            if self.simetri_modu != "yok":
+                a_pts = [self._ayna_noktasi(p) for p in pts]
+                self._ic_kontur_poligon_ciz(cizim, a_pts, kalinlik)
+
+        self._katmanli_ciz(_uygula)
+        self.cokgen_noktalar = []
+        self._doku_guncelle()
+        if self.durum_cb:
+            self.durum_cb("Çokgen çizildi.")
+        return True
+
+    def metin_bas(self, pt, metin, punto):
+        if self.pil_img is None or not metin:
+            return
+        self._gecmise_ekle()
+        try:
+            font = ImageFont.load_default(size=punto)
+        except TypeError:
+            font = ImageFont.load_default()
+
+        def _uygula(cizim):
+            cizim.text(pt, metin, fill=self.aktif_renk, font=font, anchor="mm")
+
+        self._katmanli_ciz(_uygula)
+        self._doku_guncelle()
+        if self.durum_cb:
+            self.durum_cb(f"Metin eklendi: '{metin}'")
+
+    def _metin_popup_ac(self, pt):
+        pop = Popup(title="Tuvale Metin Ekle", size_hint=(0.82, 0.48))
+        kutu = BoxLayout(orientation="vertical", padding=10, spacing=8)
+
+        satir1 = BoxLayout(size_hint_y=None, height="38dp", spacing=6)
+        satir1.add_widget(Label(text="Yazı:", size_hint_x=0.30))
+        inp_metin = TextInput(hint_text="Metni buraya yazın...", multiline=False, size_hint_x=0.70)
+        satir1.add_widget(inp_metin)
+
+        satir2 = BoxLayout(size_hint_y=None, height="38dp", spacing=6)
+        satir2.add_widget(Label(text="Boyut (px):", size_hint_x=0.30))
+        inp_boyut = TextInput(text="28", multiline=False, input_filter="int", size_hint_x=0.70)
+        satir2.add_widget(inp_boyut)
+
+        alt = BoxLayout(size_hint_y=None, height="42dp", spacing=8)
+        btn_iptal = Button(text="İptal", background_color=(0.65, 0.2, 0.2, 1))
+        btn_ekle = Button(text="Tuvale Bas", bold=True, background_color=(0.15, 0.65, 0.3, 1))
+
+        def _ekle_tikla(*a):
+            yazi = inp_metin.text.strip()
+            try:
+                punto = max(8, min(200, int(inp_boyut.text or 28)))
+            except ValueError:
+                punto = 28
+            pop.dismiss()
+            if yazi:
+                self.metin_bas(pt, yazi, punto)
+
+        btn_iptal.bind(on_release=lambda *a: pop.dismiss())
+        btn_ekle.bind(on_release=_ekle_tikla)
+        alt.add_widget(btn_iptal)
+        alt.add_widget(btn_ekle)
+
+        kutu.add_widget(satir1)
+        kutu.add_widget(satir2)
+        kutu.add_widget(alt)
+        pop.content = kutu
+        pop.open()
+
+    def secim_kopyala(self, kes=False):
+        if self.pil_img is None or not self.secim_kutu:
+            if self.durum_cb:
+                self.durum_cb("Önce 'Seç' moduyla bir alan sürükleyin!")
+            return False
+        x1, y1, x2, y2 = self.secim_kutu
+        rx1, rx2 = max(0, min(x1, x2)), min(self.resim_w, max(x1, x2))
+        ry1, ry2 = max(0, min(y1, y2)), min(self.resim_h, max(y1, y2))
+        if rx2 - rx1 < 2 or ry2 - ry1 < 2:
+            return False
+        self.pano_img = self.pil_img.crop((rx1, ry1, rx2, ry2))
+        if kes:
+            self._gecmise_ekle()
+            ImageDraw.Draw(self.pil_img).rectangle([rx1, ry1, rx2 - 1, ry2 - 1], fill=(0, 0, 0, 0))
+            self._doku_guncelle()
+        self.secim_kutu = None
+        self._ciz()
+        if self.durum_cb:
+            self.durum_cb("Kopyalandı! 'Yapıştır'a basıp hedef noktaya dokunun.")
+        return True
+
+    def yapistir_modu_ac(self):
+        if self.pano_img is None:
+            if self.durum_cb:
+                self.durum_cb("Pano boş! Önce bir alan seçip Kes veya Kopyala yapın.")
+            return False
+        self.yapistirma_bekliyor = True
+        if self.durum_cb:
+            self.durum_cb("Yapıştırmak istediğiniz yere dokunun...")
+        return True
+
+    def _panoyu_yapistir(self, pt):
+        if self.pil_img is None or self.pano_img is None:
+            return
+        self._gecmise_ekle()
+        pw, ph = self.pano_img.size
+        hx = max(0, min(self.resim_w - 1, pt[0] - pw // 2))
+        hy = max(0, min(self.resim_h - 1, pt[1] - ph // 2))
+        self.pil_img.paste(self.pano_img, (hx, hy), self.pano_img)
+        self.yapistirma_bekliyor = False
+        self._doku_guncelle()
+        if self.durum_cb:
+            self.durum_cb("Yapıştırıldı!")
+
+    def geri_al(self):
+        if self.cokgen_noktalar:
+            self.cokgen_noktalar.pop()
+            self._ciz()
+            return
+        if self.gecmis:
+            self.pil_img = self.gecmis.pop()
+            self._doku_guncelle()
+
+    def on_touch_down(self, touch):
+        if self.collide_point(*touch.pos) and self.pil_img is not None:
+            if self.mod == "kaydir":
+                self._son_ekran_pos = touch.pos
+                return True
+
+            pt = self._ekrandan_resme(touch.pos)
+            if not pt:
+                return True
+
+            if self.yapistirma_bekliyor:
+                self._panoyu_yapistir(pt)
+                return True
+
+            if self.mod == "damlalik":
+                self._renk_al(pt)
+                return True
+            elif self.mod == "kova":
+                self._kova_doldur(pt)
+                return True
+            elif self.mod == "yazi":
+                self._metin_popup_ac(pt)
+                return True
+            elif self.mod == "cokgen":
+                self.cokgen_noktalar.append(pt)
+                if self.durum_cb:
+                    self.durum_cb(f"Çokgen Köşe: {len(self.cokgen_noktalar)} (Ç.Bitir'e basın)")
+                self._ciz()
+                return True
+            elif self.mod in ("daire", "duzgun"):
+                self.sekil_baslangic = pt
+                self.sekil_bitis = pt
+                self._ciz()
+                return True
+            elif self.mod == "sec":
+                self.secim_kutu = [pt[0], pt[1], pt[0], pt[1]]
+                self._ciz()
+                return True
+            elif self.mod == "kalem":
+                self._imlec_pos = touch.pos
+                self._gecmise_ekle()
+                self._son_nokta = pt
+                self._kalem_ciz(pt, pt)
+                return True
+            elif self.mod in ("firca", "silgi"):
+                self._imlec_pos = touch.pos
+                self._gecmise_ekle()
+                self._son_nokta = pt
+                self._firca_ciz(pt, pt, silgi=(self.mod == "silgi"))
+                return True
+        return super().on_touch_down(touch)
+
+    def on_touch_move(self, touch):
+        if self.mod == "kaydir" and self._son_ekran_pos is not None:
+            self.pan_x += touch.pos[0] - self._son_ekran_pos[0]
+            self.pan_y += touch.pos[1] - self._son_ekran_pos[1]
+            self._son_ekran_pos = touch.pos
+            self._ciz()
+            return True
+
+        if self.collide_point(*touch.pos) and self.pil_img is not None:
+            pt = self._ekrandan_resme(touch.pos)
+            if not pt:
+                return True
+            if self.mod == "damlalik":
+                self._renk_al(pt)
+                return True
+            elif self.mod in ("daire", "duzgun") and self.sekil_baslangic is not None:
+                self.sekil_bitis = pt
+                self._ciz()
+                return True
+            elif self.mod == "sec" and self.secim_kutu is not None:
+                self.secim_kutu[2], self.secim_kutu[3] = pt[0], pt[1]
+                self._ciz()
+                return True
+            elif self.mod == "kalem" and self._son_nokta is not None:
+                self._imlec_pos = touch.pos
+                self._kalem_ciz(self._son_nokta, pt)
+                self._son_nokta = pt
+                return True
+            elif self.mod in ("firca", "silgi") and self._son_nokta is not None:
+                self._imlec_pos = touch.pos
+                self._firca_ciz(self._son_nokta, pt, silgi=(self.mod == "silgi"))
+                self._son_nokta = pt
+                return True
+        return super().on_touch_move(touch)
+
+    def on_touch_up(self, touch):
+        if self._son_ekran_pos is not None:
+            self._son_ekran_pos = None
+            return True
+        if self.mod in ("daire", "duzgun") and self.sekil_baslangic is not None:
+            self._sekil_uygula()
+            return True
+        if self.mod == "sec" and self.secim_kutu is not None:
+            if self.durum_cb:
+                self.durum_cb("Alan seçildi: Kes veya Kopyala'ya basın.")
+            self._ciz()
+            return True
+        if self._son_nokta is not None:
+            self._son_nokta = None
+            self._imlec_pos = None
+            self._ciz()
+            return True
+        return super().on_touch_up(touch)
+
+    def _ciz(self, *args):
+        self.canvas.clear()
+        oran, gx, gy, gw, gh = self._tuval_olcegi()
+        with self.canvas:
+            if self.dama_tex:
+                Color(1, 1, 1, 1)
+                self.dama_tex.uvsize = (max(1, gw / 24.0), max(1, gh / 24.0))
+                Rectangle(pos=(gx, gy), size=(gw, gh), texture=self.dama_tex)
+            if self.tex:
+                Color(1, 1, 1, 1)
+                Rectangle(pos=(gx, gy), size=(gw, gh), texture=self.tex)
+
+            Color(0.2, 0.85, 1.0, 0.9)
+            Line(rectangle=(gx, gy, gw, gh), width=1.5)
+
+            if self.simetri_modu == "yatay":
+                Color(0.2, 0.95, 0.55, 0.8)
+                Line(points=[gx + gw / 2.0, gy, gx + gw / 2.0, gy + gh], width=1.4, dash_length=6, dash_offset=4)
+            elif self.simetri_modu == "dikey":
+                Color(0.2, 0.95, 0.55, 0.8)
+                Line(points=[gx, gy + gh / 2.0, gx + gw, gy + gh / 2.0], width=1.4, dash_length=6, dash_offset=4)
+
+            r, g, b, _ = self.aktif_renk
+            if self.cokgen_noktalar:
+                ekran_pts = []
+                for rx, ry in self.cokgen_noktalar:
+                    sx, sy = self._resimden_ekrana(rx, ry)
+                    ekran_pts.extend([sx, sy])
+                    Color(1.0, 0.9, 0.1, 1.0)
+                    Line(circle=(sx, sy, 5), width=1.8)
+                if len(ekran_pts) >= 4:
+                    Color(r / 255.0, g / 255.0, b / 255.0, 0.95)
+                    Line(points=ekran_pts, close=len(ekran_pts) >= 6, width=2.0)
+
+            if self.sekil_baslangic and self.sekil_bitis:
+                Color(r / 255.0, g / 255.0, b / 255.0, 0.95)
+                if self.mod == "daire":
+                    scx, scy = self._resimden_ekrana(*self.sekil_baslangic)
+                    sbx, sby = self._resimden_ekrana(*self.sekil_bitis)
+                    Line(circle=(scx, scy, math.hypot(sbx - scx, sby - scy)), width=2.0)
+                elif self.mod == "duzgun":
+                    pts = self._duzgun_cokgen_koseleri(self.sekil_baslangic, self.sekil_bitis, self.kenar_sayisi)
+                    e_pts = []
+                    for px, py in pts:
+                        sx, sy = self._resimden_ekrana(px, py)
+                        e_pts.extend([sx, sy])
+                    if len(e_pts) >= 6:
+                        Line(points=e_pts, close=True, width=2.0)
+
+            if self.secim_kutu:
+                x1, y1, x2, y2 = self.secim_kutu
+                p1 = self._resimden_ekrana(min(x1, x2), max(y1, y2))
+                p2 = self._resimden_ekrana(max(x1, x2), min(y1, y2))
+                Color(1.0, 0.85, 0.1, 0.22)
+                Rectangle(pos=p1, size=(p2[0] - p1[0], p2[1] - p1[1]))
+                Color(1.0, 0.85, 0.1, 1.0)
+                Line(rectangle=(p1[0], p1[1], p2[0] - p1[0], p2[1] - p1[1]), width=1.8)
+
+            if self._imlec_pos and self.mod in ("firca", "silgi", "kalem"):
+                if self.mod == "silgi":
+                    Color(1.0, 0.3, 0.3, 0.95)
+                else:
+                    Color(r / 255.0, g / 255.0, b / 255.0, 0.95)
+                yaricap = (self.firca_yaricap * oran) if self.mod in ("firca", "silgi") else max(3, (self.firca_yaricap // 4 + 1) * oran)
+                Line(circle=(self._imlec_pos[0], self._imlec_pos[1], yaricap), width=1.8)
+
+
+class SeffafCizimApp(App):
+    def build(self):
+        self.title = "Şeffaf Çizim Stüdyosu"
+        Window.bind(on_keyboard=self._geri_tusu_yakala)
+        Window.bind(size=self._ekran_boyutu_degisti)
+        Clock.schedule_once(lambda dt: android_izinlerini_iste(), 0.4)
+
+        self.kaynak_klasor = BASLANGIC_DIZINI
+        self.dosyalar = []
+        self.indeks = 0
+        self._son_yatay_durum = None
+
+        self.kok_kutu = BoxLayout(orientation="vertical", spacing=3, padding=4)
+        self._bilesenleri_olustur()
+
+        self.tuval.resim_yukle(PILImage.new("RGBA", (512, 512), (0, 0, 0, 0)))
+        self._mod_sec("firca")
+        self._yerlesimi_guncelle(zorla=True)
+        return self.kok_kutu
+
+    def _bilesenleri_olustur(self):
+        self.ust_lbl = Label(text="Yeni Tuval 512x512", font_size="11sp", bold=True, halign="left", valign="middle")
+        self.ust_lbl.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 6, None)))
+
+        self.btn_klasor = Button(text="Klasör Aç", font_size="10.5sp", bold=True, background_color=(0.25, 0.45, 0.70, 1))
+        self.btn_yeni = Button(text="+ Yeni", font_size="10.5sp", bold=True, background_color=(0.18, 0.55, 0.75, 1))
+        self.renk_onizleme = Button(
+            text="Palet", font_size="10.5sp", bold=True,
+            background_normal="", background_color=(1, 0, 0, 1)
+        )
+        self.btn_klasor.bind(on_release=self._klasor_sec_ac)
+        self.btn_yeni.bind(on_release=self._yeni_tuval_popup)
+        self.renk_onizleme.bind(on_release=self._palet_ac)
+
+        self.btn_damlalik = Button(text="Renk Al", font_size="10.5sp", bold=True)
+        self.btn_kalem = Button(text="Kalem", font_size="10.5sp", bold=True)
+        self.btn_firca = Button(text="Fırça", font_size="10.5sp", bold=True)
+        self.btn_silgi = Button(text="Silgi", font_size="10.5sp", bold=True)
+        self.btn_kova = Button(text="Kova", font_size="10.5sp", bold=True)
+        self.btn_yazi = Button(text="Yazı", font_size="10.5sp", bold=True)
+        self.btn_daire = Button(text="Daire", font_size="10.5sp", bold=True)
+        self.btn_duzgun = Button(text="Düz.Çokgen", font_size="10.5sp", bold=True)
+        self.btn_cokgen = Button(text="Serb.Çokgen", font_size="10.5sp", bold=True)
+        self.btn_sec = Button(text="Seç", font_size="10.5sp", bold=True)
+        self.btn_kaydir = Button(text="Kaydır", font_size="10.5sp", bold=True)
+
+        self.btn_damlalik.bind(on_release=lambda *a: self._mod_sec("damlalik"))
+        self.btn_kalem.bind(on_release=lambda *a: self._mod_sec("kalem"))
+        self.btn_firca.bind(on_release=lambda *a: self._mod_sec("firca"))
+        self.btn_silgi.bind(on_release=lambda *a: self._mod_sec("silgi"))
+        self.btn_kova.bind(on_release=lambda *a: self._mod_sec("kova"))
+        self.btn_yazi.bind(on_release=lambda *a: self._mod_sec("yazi"))
+        self.btn_daire.bind(on_release=lambda *a: self._mod_sec("daire"))
+        self.btn_duzgun.bind(on_release=lambda *a: self._mod_sec("duzgun"))
+        self.btn_cokgen.bind(on_release=lambda *a: self._mod_sec("cokgen"))
+        self.btn_sec.bind(on_release=lambda *a: self._mod_sec("sec"))
+        self.btn_kaydir.bind(on_release=lambda *a: self._mod_sec("kaydir"))
+
+        self.btn_ayna = Button(text="Ayna: Yok", font_size="10sp", background_color=(0.25, 0.45, 0.60, 1))
+        self.btn_dolu = Button(text="Dolu", font_size="10sp", background_color=(0.25, 0.55, 0.45, 1))
+        self.btn_kenar = Button(text="5Gen", font_size="10sp", background_color=(0.35, 0.45, 0.65, 1))
+        self.btn_cg_ok = Button(text="Ç.Bitir", font_size="10sp", background_color=(0.55, 0.35, 0.70, 1))
+        self.btn_kes = Button(text="Kes", font_size="10sp", background_color=(0.65, 0.35, 0.25, 1))
+        self.btn_kopya = Button(text="Kopya", font_size="10sp", background_color=(0.30, 0.50, 0.70, 1))
+        self.btn_yapistir = Button(text="Yapıştır", font_size="10sp", background_color=(0.25, 0.65, 0.35, 1))
+        self.btn_geri = Button(text="Geri Al", font_size="10sp", bold=True, background_color=(0.55, 0.25, 0.30, 1))
+
+        self.btn_ayna.bind(on_release=self._ayna_degistir)
+        self.btn_dolu.bind(on_release=self._dolu_degistir)
+        self.btn_kenar.bind(on_release=self._kenar_degistir)
+        self.btn_cg_ok.bind(on_release=lambda *a: self.tuval.cokgen_tamamla())
+        self.btn_kes.bind(on_release=lambda *a: self.tuval.secim_kopyala(kes=True))
+        self.btn_kopya.bind(on_release=lambda *a: self.tuval.secim_kopyala(kes=False))
+        self.btn_yapistir.bind(on_release=lambda *a: self.tuval.yapistir_modu_ac())
+        self.btn_geri.bind(on_release=lambda *a: self.tuval.geri_al())
+
+        self.firca_lbl = Label(text="Boyut: 12", font_size="10.5sp", bold=True)
+        self.firca_sld = Slider(min=1, max=60, value=12, step=1)
+        self.firca_sld.bind(value=self._firca_degistir)
+
+        self.zoom_lbl = Label(text="Zoom: 1.0x", font_size="10.5sp", bold=True)
+        self.zoom_sld = Slider(min=1.0, max=5.0, value=1.0, step=0.25)
+        self.zoom_sld.bind(value=self._zoom_degistir)
+
+        self.cerceve = StencilView()
+        self.tuval = BoyamaTuvali(
+            renk_degisti_cb=self._renk_guncelle,
+            durum_cb=lambda m: setattr(self.ust_lbl, "text", m)
+        )
+        self.cerceve.bind(pos=self.tuval.setter("pos"), size=self.tuval.setter("size"))
+        self.cerceve.add_widget(self.tuval)
+
+        self.btn_onceki = Button(text="< Önceki", font_size="11sp", background_color=(0.35, 0.35, 0.45, 1))
+        self.btn_sonraki = Button(text="Sonraki >", font_size="11sp", background_color=(0.35, 0.35, 0.45, 1))
+        self.btn_farkli = Button(text="Farklı Kaydet", font_size="11sp", background_color=(0.20, 0.50, 0.70, 1))
+        self.btn_kaydet = Button(text="KAYDET", font_size="11.5sp", background_color=(0.15, 0.65, 0.30, 1), bold=True)
+
+        self.btn_onceki.bind(on_release=lambda *a: self._gezin(-1))
+        self.btn_sonraki.bind(on_release=lambda *a: self._gezin(1))
+        self.btn_farkli.bind(on_release=self._farkli_kaydet_popup)
+        self.btn_kaydet.bind(on_release=self._kaydet)
+
+    def _ekran_boyutu_degisti(self, *args):
+        self._yerlesimi_guncelle(zorla=False)
+
+    def _yerlesimi_guncelle(self, zorla=False):
+        yatay_mi = Window.width > Window.height
+        if not zorla and yatay_mi == self._son_yatay_durum:
+            return
+        self._son_yatay_durum = yatay_mi
+
+        tum_widgetlar = [
+            self.ust_lbl, self.btn_klasor, self.btn_yeni, self.renk_onizleme,
+            self.btn_damlalik, self.btn_kalem, self.btn_firca, self.btn_silgi,
+            self.btn_kova, self.btn_yazi, self.btn_daire, self.btn_duzgun,
+            self.btn_cokgen, self.btn_sec, self.btn_kaydir,
+            self.btn_ayna, self.btn_dolu, self.btn_kenar, self.btn_cg_ok,
+            self.btn_kes, self.btn_kopya, self.btn_yapistir, self.btn_geri,
+            self.firca_lbl, self.firca_sld, self.zoom_lbl, self.zoom_sld,
+            self.cerceve, self.btn_onceki, self.btn_sonraki, self.btn_farkli, self.btn_kaydet
+        ]
+        for w in tum_widgetlar:
+            if w.parent:
+                w.parent.remove_widget(w)
+            w.size_hint = (1, 1)
+
+        self.kok_kutu.clear_widgets()
+
+        if yatay_mi:
+            self.kok_kutu.orientation = "horizontal"
+            self.kok_kutu.spacing = 2
+            self.kok_kutu.padding = 2
+
+            # Yatay ekran için daha kompakt yazı boyutları
+            for b in (
+                self.btn_damlalik, self.btn_kalem, self.btn_firca, self.btn_silgi,
+                self.btn_kova, self.btn_yazi, self.btn_daire, self.btn_duzgun,
+                self.btn_cokgen, self.btn_sec, self.btn_kaydir, self.btn_geri,
+                self.btn_ayna, self.btn_dolu, self.btn_kenar, self.btn_cg_ok,
+                self.btn_kes, self.btn_kopya, self.btn_yapistir,
+                self.btn_klasor, self.btn_yeni, self.renk_onizleme,
+                self.btn_onceki, self.btn_sonraki, self.btn_farkli, self.btn_kaydet
+            ):
+                b.font_size = "9sp"
+
+            self.firca_lbl.font_size = "9.5sp"
+            self.zoom_lbl.font_size = "9.5sp"
+
+            # 1. Sol Panel: Daha dar araç sütunları (126dp)
+            sol_panel = GridLayout(cols=2, size_hint_x=None, width="126dp", spacing=2)
+            sol_araclar = [
+                self.btn_damlalik, self.btn_kalem,
+                self.btn_firca, self.btn_silgi,
+                self.btn_kova, self.btn_yazi,
+                self.btn_daire, self.btn_duzgun,
+                self.btn_cokgen, self.btn_sec,
+                self.btn_kaydir, self.btn_geri
+            ]
+            for b in sol_araclar:
+                sol_panel.add_widget(b)
+            self.kok_kutu.add_widget(sol_panel)
+
+            # 2. Orta Alan: İnce Durum Satırı + Maksimum Genişlikte Tuval
+            orta_kutu = BoxLayout(orientation="vertical", spacing=2)
+            self.ust_lbl.size_hint_y = None
+            self.ust_lbl.height = "18dp"
+            self.ust_lbl.font_size = "10sp"
+            orta_kutu.add_widget(self.ust_lbl)
+            orta_kutu.add_widget(self.cerceve)
+            self.kok_kutu.add_widget(orta_kutu)
+
+            # 3. Sağ Panel: Daha ince ayar/kayıt paneli (144dp)
+            sag_panel = BoxLayout(orientation="vertical", size_hint_x=None, width="144dp", spacing=2)
+
+            dosya_satir = BoxLayout(size_hint_y=None, height="28dp", spacing=2)
+            dosya_satir.add_widget(self.btn_klasor)
+            dosya_satir.add_widget(self.btn_yeni)
+            sag_panel.add_widget(dosya_satir)
+
+            self.renk_onizleme.size_hint_y = None
+            self.renk_onizleme.height = "28dp"
+            sag_panel.add_widget(self.renk_onizleme)
+
+            boyut_kutu = BoxLayout(orientation="vertical", size_hint_y=None, height="34dp")
+            self.firca_lbl.size_hint_y = 0.45
+            self.firca_sld.size_hint_y = 0.55
+            boyut_kutu.add_widget(self.firca_lbl)
+            boyut_kutu.add_widget(self.firca_sld)
+            sag_panel.add_widget(boyut_kutu)
+
+            zoom_kutu = BoxLayout(orientation="vertical", size_hint_y=None, height="34dp")
+            self.zoom_lbl.size_hint_y = 0.45
+            self.zoom_sld.size_hint_y = 0.55
+            zoom_kutu.add_widget(self.zoom_lbl)
+            zoom_kutu.add_widget(self.zoom_sld)
+            sag_panel.add_widget(zoom_kutu)
+
+            aksiyon_izgara = GridLayout(cols=2, spacing=2)
+            for b in (self.btn_ayna, self.btn_dolu, self.btn_kenar, self.btn_cg_ok, self.btn_kes, self.btn_kopya, self.btn_yapistir):
+                aksiyon_izgara.add_widget(b)
+            sag_panel.add_widget(aksiyon_izgara)
+
+            gezin_satir = BoxLayout(size_hint_y=None, height="28dp", spacing=2)
+            gezin_satir.add_widget(self.btn_onceki)
+            gezin_satir.add_widget(self.btn_sonraki)
+            sag_panel.add_widget(gezin_satir)
+
+            kayit_satir = BoxLayout(size_hint_y=None, height="30dp", spacing=2)
+            kayit_satir.add_widget(self.btn_farkli)
+            kayit_satir.add_widget(self.btn_kaydet)
+            sag_panel.add_widget(kayit_satir)
+
+            self.kok_kutu.add_widget(sag_panel)
+
+        else:
+            # === DİKEY EKRAN DÜZENİ ===
+            self.kok_kutu.orientation = "vertical"
+            self.kok_kutu.spacing = 3
+            self.kok_kutu.padding = 4
+
+            for b in (
+                self.btn_damlalik, self.btn_kalem, self.btn_firca, self.btn_silgi,
+                self.btn_kova, self.btn_yazi, self.btn_daire, self.btn_duzgun,
+                self.btn_cokgen, self.btn_sec, self.btn_kaydir,
+                self.btn_klasor, self.btn_yeni, self.renk_onizleme
+            ):
+                b.font_size = "10.5sp"
+
+            for b in (
+                self.btn_ayna, self.btn_dolu, self.btn_kenar, self.btn_cg_ok,
+                self.btn_kes, self.btn_kopya, self.btn_yapistir, self.btn_geri
+            ):
+                b.font_size = "10sp"
+
+            self.btn_onceki.font_size = "11sp"
+            self.btn_sonraki.font_size = "11sp"
+            self.btn_farkli.font_size = "11sp"
+            self.btn_kaydet.font_size = "11.5sp"
+            self.firca_lbl.font_size = "10.5sp"
+            self.zoom_lbl.font_size = "10.5sp"
+            self.ust_lbl.font_size = "11sp"
+
+            ust_bar = BoxLayout(size_hint_y=None, height="34dp", spacing=4)
+            self.ust_lbl.size_hint_x = 0.38
+            self.btn_klasor.size_hint_x = 0.20
+            self.btn_yeni.size_hint_x = 0.16
+            self.renk_onizleme.size_hint_x = 0.26
+            ust_bar.add_widget(self.ust_lbl)
+            ust_bar.add_widget(self.btn_klasor)
+            ust_bar.add_widget(self.btn_yeni)
+            ust_bar.add_widget(self.renk_onizleme)
+            self.kok_kutu.add_widget(ust_bar)
+
+            mod_bar1 = BoxLayout(size_hint_y=None, height="34dp", spacing=3)
+            for b in (self.btn_damlalik, self.btn_kalem, self.btn_firca, self.btn_silgi, self.btn_kova, self.btn_yazi):
+                mod_bar1.add_widget(b)
+            self.kok_kutu.add_widget(mod_bar1)
+
+            mod_bar2 = BoxLayout(size_hint_y=None, height="34dp", spacing=3)
+            for b in (self.btn_daire, self.btn_duzgun, self.btn_cokgen, self.btn_sec, self.btn_kaydir):
+                mod_bar2.add_widget(b)
+            self.kok_kutu.add_widget(mod_bar2)
+
+            aksiyon_bar = BoxLayout(size_hint_y=None, height="32dp", spacing=2)
+            for b, oran in [
+                (self.btn_ayna, 0.16), (self.btn_dolu, 0.12), (self.btn_kenar, 0.11),
+                (self.btn_cg_ok, 0.12), (self.btn_kes, 0.11), (self.btn_kopya, 0.13),
+                (self.btn_yapistir, 0.14), (self.btn_geri, 0.11)
+            ]:
+                b.size_hint_x = oran
+                aksiyon_bar.add_widget(b)
+            self.kok_kutu.add_widget(aksiyon_bar)
+
+            surgu_bar = BoxLayout(size_hint_y=None, height="30dp", spacing=4)
+            self.firca_lbl.size_hint_x = 0.20
+            self.firca_sld.size_hint_x = 0.30
+            self.zoom_lbl.size_hint_x = 0.22
+            self.zoom_sld.size_hint_x = 0.28
+            surgu_bar.add_widget(self.firca_lbl)
+            surgu_bar.add_widget(self.firca_sld)
+            surgu_bar.add_widget(self.zoom_lbl)
+            surgu_bar.add_widget(self.zoom_sld)
+            self.kok_kutu.add_widget(surgu_bar)
+
+            self.kok_kutu.add_widget(self.cerceve)
+
+            alt = BoxLayout(size_hint_y=None, height="44dp", spacing=5)
+            self.btn_onceki.size_hint_x = 0.22
+            self.btn_sonraki.size_hint_x = 0.22
+            self.btn_farkli.size_hint_x = 0.26
+            self.btn_kaydet.size_hint_x = 0.30
+            alt.add_widget(self.btn_onceki)
+            alt.add_widget(self.btn_sonraki)
+            alt.add_widget(self.btn_farkli)
+            alt.add_widget(self.btn_kaydet)
+            self.kok_kutu.add_widget(alt)
+
+        Clock.schedule_once(lambda dt: self.tuval._ciz(), 0.05)
 
     def _geri_tusu_yakala(self, window, key, *args):
         if key == 27:
@@ -730,475 +1228,255 @@ class MedyaStudyosuApp(App):
                     return True
         return False
 
-    def log(self, mesaj):
-        Clock.schedule_once(lambda dt: self._log_ekle(str(mesaj)))
+    def _klasor_sec_ac(self, *args):
+        DosyaSeciciPopup(secim_modu="klasor", on_secim=self._klasor_yukle).open()
 
-    def _log_ekle(self, metin):
-        self.log_lbl.text += metin + "\n"
-        if len(self.log_lbl.text) > 12000:
-            self.log_lbl.text = self.log_lbl.text[-10000:]
-        Clock.schedule_once(lambda dt: setattr(self.scroll_log, "scroll_y", 0), 0)
+    def _klasor_yukle(self, yol):
+        self.kaynak_klasor = yol
+        uzantilar = ('.png', '.webp', '.jpg', '.jpeg')
+        try:
+            ham = os.listdir(yol)
+        except Exception:
+            ham = []
+        dosyalar = [f for f in ham if f.lower().endswith(uzantilar)]
+        dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', m)])
+        self.dosyalar = dosyalar
+        self.indeks = 0
+        if self.dosyalar:
+            self._kare_goster()
+        else:
+            self.ust_lbl.text = "Klasörde uygun resim yok."
 
-    def arka_planda_calistir(self, hedef_fn):
-        if self.islem_devam_ediyor:
-            self.log("UYARI: Devam eden bir işlem var, lütfen bitmesini bekleyin!")
+    def _kare_goster(self):
+        if not self.dosyalar:
             return
-        self.islem_devam_ediyor = True
-        self.log("İşlem başlatıldı, bekleyin...")
+        ad = self.dosyalar[self.indeks]
+        yol = os.path.join(self.kaynak_klasor, ad)
+        self.ust_lbl.text = f"[{self.indeks + 1}/{len(self.dosyalar)}] {ad}"
+        self.zoom_sld.value = 1.0
+        try:
+            self.tuval.resim_yukle(PILImage.open(yol))
+        except Exception as e:
+            self.ust_lbl.text = f"Hata: {e}"
 
-        def sarmalayici():
+    def _gezin(self, adim):
+        if not self.dosyalar:
+            return
+        self.indeks = (self.indeks + adim) % len(self.dosyalar)
+        self._kare_goster()
+
+    def _kaydet(self, *args):
+        if self.tuval.pil_img is None:
+            return
+        if not self.dosyalar:
+            self._farkli_kaydet_popup()
+            return
+        ad = self.dosyalar[self.indeks]
+        ad_kok, _ = os.path.splitext(ad)
+        hedef = os.path.join(self.kaynak_klasor, f"{ad_kok}.png")
+        try:
+            self.tuval.pil_img.save(hedef, "PNG")
+            self.ust_lbl.text = f"Kaydedildi: {ad_kok}.png"
+        except Exception as e:
+            self.ust_lbl.text = f"Kayıt hatası: {e}"
+
+    def _farkli_kaydet_popup(self, *args):
+        if self.tuval.pil_img is None:
+            return
+        pop = Popup(title="PNG Olarak Kaydet", size_hint=(0.75, 0.45))
+        kutu = BoxLayout(orientation="vertical", padding=10, spacing=8)
+
+        satir = BoxLayout(size_hint_y=None, height="38dp", spacing=6)
+        satir.add_widget(Label(text="Dosya Adı:", size_hint_x=0.35))
+        varsayilan = os.path.splitext(self.dosyalar[self.indeks])[0] + "_yeni" if self.dosyalar else "cizim_1"
+        inp_ad = TextInput(text=varsayilan, multiline=False, size_hint_x=0.65)
+        satir.add_widget(inp_ad)
+
+        alt = BoxLayout(size_hint_y=None, height="42dp", spacing=8)
+        btn_iptal = Button(text="İptal", background_color=(0.65, 0.2, 0.2, 1))
+        btn_ok = Button(text="Kaydet", bold=True, background_color=(0.15, 0.65, 0.3, 1))
+
+        def _kayit_yap(*a):
+            ad = inp_ad.text.strip() or "cizim"
+            if not ad.lower().endswith(".png"):
+                ad += ".png"
+            hedef = os.path.join(self.kaynak_klasor, ad)
             try:
-                hedef_fn()
+                self.tuval.pil_img.save(hedef, "PNG")
+                self.ust_lbl.text = f"Kaydedildi: {ad}"
             except Exception as e:
-                self.log(f"BEKLENMEYEN HATA: {e}")
-            finally:
-                self.islem_devam_ediyor = False
+                self.ust_lbl.text = f"Hata: {e}"
+            pop.dismiss()
 
-        threading.Thread(target=sarmalayici, daemon=True).start()
+        btn_iptal.bind(on_release=lambda *a: pop.dismiss())
+        btn_ok.bind(on_release=_kayit_yap)
+        alt.add_widget(btn_iptal)
+        alt.add_widget(btn_ok)
 
-    def menu_1_seffaf(self):
-        alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
-            {"id": "yontem", "tip": "secim", "etiket": "Yöntem:", "secenekler": [
-                "1-Dış Arka Plan",
-                "2-Tüm Renkler",
-                "3-Otomatik AI",
-                "4-Parlayan Nesne (Biyolüminesans)"
-            ]},
-            {"id": "renk", "tip": "renk", "etiket": "Renk:"},
-            {"id": "tol", "tip": "metin", "etiket": "Tolerans / Eşik:", "varsayilan": "35"},
-            {"id": "yumusatma", "tip": "metin", "etiket": "Yumuşatma (Yüzgeç):", "varsayilan": "45"},
-            {"id": "tiras", "tip": "secim", "etiket": "Kenar Tıraş (px):", "secenekler": ["1", "0", "2", "3"]},
-            {"id": "cikti", "tip": "metin", "etiket": "Çıktı Adı:", "varsayilan": "Seffaf_Sonuclar"},
-        ]
+        kutu.add_widget(satir)
+        kutu.add_widget(alt)
+        pop.content = kutu
+        pop.open()
 
-        def onizleme_penceresi_ac(hedef_klasor):
+    def _yeni_tuval_popup(self, *args):
+        pop = Popup(title="Yeni Boş Şeffaf Tuval", size_hint=(0.75, 0.55))
+        icerik = BoxLayout(orientation="vertical", padding=10, spacing=8)
+
+        satir_w = BoxLayout(size_hint_y=None, height="38dp", spacing=6)
+        satir_w.add_widget(Label(text="Genişlik (px):", size_hint_x=0.45))
+        inp_w = TextInput(text="512", multiline=False, input_filter="int", size_hint_x=0.55)
+        satir_w.add_widget(inp_w)
+
+        satir_h = BoxLayout(size_hint_y=None, height="38dp", spacing=6)
+        satir_h.add_widget(Label(text="Yükseklik (px):", size_hint_x=0.45))
+        inp_h = TextInput(text="512", multiline=False, input_filter="int", size_hint_x=0.55)
+        satir_h.add_widget(inp_h)
+
+        btn_bar = BoxLayout(size_hint_y=None, height="42dp", spacing=8)
+        btn_iptal = Button(text="İptal", background_color=(0.65, 0.2, 0.2, 1))
+        btn_olustur = Button(text="Oluştur", bold=True, background_color=(0.15, 0.65, 0.3, 1))
+
+        def _olustur(*a):
             try:
-                if not os.path.exists(hedef_klasor):
-                    return self.log("UYARI: Henüz çıktı klasörü oluşmamış!")
-                CiktiOnizlemePopup(hedef_klasor).open()
-            except Exception as err:
-                self.log(f"ÖNİZLEME HATASI: {err}")
+                w = max(16, min(2048, int(inp_w.text or 512)))
+                h = max(16, min(2048, int(inp_h.text or 512)))
+            except ValueError:
+                w, h = 512, 512
+            self.dosyalar = []
+            self.tuval.resim_yukle(PILImage.new("RGBA", (w, h), (0, 0, 0, 0)))
+            self.ust_lbl.text = f"Yeni Tuval ({w}x{h})"
+            self._mod_sec("firca")
+            pop.dismiss()
 
-        def baslat(d):
-            if not d.get("klasor"):
-                return self.log("HATA: Klasör seçilmedi!")
+        btn_iptal.bind(on_release=lambda *a: pop.dismiss())
+        btn_olustur.bind(on_release=_olustur)
+        btn_bar.add_widget(btn_iptal)
+        btn_bar.add_widget(btn_olustur)
+
+        icerik.add_widget(satir_w)
+        icerik.add_widget(satir_h)
+        icerik.add_widget(btn_bar)
+        pop.content = icerik
+        pop.open()
+
+    def _ayna_degistir(self, *args):
+        modlar = [("yok", "Ayna: Yok"), ("yatay", "Ayna: Yatay"), ("dikey", "Ayna: Dikey")]
+        mevcut = [m[0] for m in modlar].index(self.tuval.simetri_modu)
+        yeni_kod, yeni_yazi = modlar[(mevcut + 1) % len(modlar)]
+        self.tuval.simetri_modu = yeni_kod
+        self.btn_ayna.text = yeni_yazi
+        self.btn_ayna.background_color = (0.18, 0.65, 0.45, 1) if yeni_kod != "yok" else (0.25, 0.45, 0.60, 1)
+        self.tuval._ciz()
+
+    def _dolu_degistir(self, *args):
+        self.tuval.sekil_dolu = not self.tuval.sekil_dolu
+        self.btn_dolu.text = "Dolu" if self.tuval.sekil_dolu else "Boş"
+        self.btn_dolu.background_color = (0.25, 0.55, 0.45, 1) if self.tuval.sekil_dolu else (0.35, 0.35, 0.45, 1)
+
+    def _kenar_degistir(self, *args):
+        pop = Popup(title="Çokgen & Yıldız Seç", size_hint=(0.82, 0.66))
+        ana = BoxLayout(orientation="vertical", padding=8, spacing=6)
+
+        izgara = GridLayout(cols=2, spacing=5)
+        secenekler = [
+            ("Üçgen (3)", 3),
+            ("Kare / Dörtgen (4)", 4),
+            ("Beşgen (5)", 5),
+            ("Altıgen (6)", 6),
+            ("Yedigen (7)", 7),
+            ("Sekizgen (8)", 8),
+            ("Onikigen (12)", 12),
+            ("5 Köşeli Yıldız", -5),
+            ("6 Köşeli Yıldız", -6),
+            ("8 Köşeli Yıldız", -8),
+        ]
+
+        def _sec(deger):
+            self.tuval.kenar_sayisi = deger
+            self.btn_kenar.text = f"{abs(deger)}Yıldız" if deger < 0 else f"{deger}Gen"
+            self._mod_sec("duzgun")
+            pop.dismiss()
+
+        for ad, val in secenekler:
+            renk = (0.48, 0.32, 0.62, 1) if val < 0 else (0.25, 0.42, 0.65, 1)
+            b = Button(text=ad, font_size="11sp", bold=True, background_color=renk)
+            b.bind(on_release=lambda *a, v=val: _sec(v))
+            izgara.add_widget(b)
+
+        ana.add_widget(izgara)
+
+        ozel_satir = BoxLayout(size_hint_y=None, height="38dp", spacing=5)
+        inp_ozel = TextInput(hint_text="Özel kenar (3-36)", multiline=False, input_filter="int", size_hint_x=0.62)
+        btn_ozel = Button(text="Uygula", size_hint_x=0.38, bold=True, background_color=(0.18, 0.60, 0.35, 1))
+
+        def _ozel_uygula(*a):
             try:
-                kayit = os.path.join(d["klasor"], d["cikti"] or "Seffaf_Sonuclar")
-                os.makedirs(kayit, exist_ok=True)
-                resimler = sorted([f for f in os.listdir(d["klasor"]) if f.lower().endswith(motor.DESTEKLENEN_RESIMLER)])
-            except Exception as e:
-                return self.log(f"KLASÖR HATASI: {e}")
+                k = max(3, min(36, int(inp_ozel.text)))
+                _sec(k)
+            except ValueError:
+                pass
 
-            if not resimler:
-                return self.log("UYARI: Seçilen klasörde uygun resim bulunamadı!")
+        btn_ozel.bind(on_release=_ozel_uygula)
+        ozel_satir.add_widget(inp_ozel)
+        ozel_satir.add_widget(btn_ozel)
+        ana.add_widget(ozel_satir)
 
-            tol = guvenli_int(d["tol"], 35)
-            yum = guvenli_int(d.get("yumusatma", "45"), 45)
-            tiras_px = guvenli_int(d.get("tiras", "1"), 1)
+        pop.content = ana
+        pop.open()
 
-            def islem():
-                self.log(f"Toplam {len(resimler)} resim işleniyor (Tıraş: {tiras_px}px)...")
-                for f in resimler:
-                    ad_kok, _ = os.path.splitext(f)
-                    if os.path.exists(os.path.join(kayit, f"{ad_kok}_tamirli.png")):
-                        self.log(f" — Korundu (Tamirli mevcut): {ad_kok}_tamirli.png")
-                        continue
-
-                    yol = os.path.join(d["klasor"], f)
-                    if d["yontem"].startswith("4"):
-                        motor.resim_parlayan_nesne_seffaf_yap(
-                            yol, kayit, esik=tol, yumusatma=yum, log_cb=self.log, tiras_px=tiras_px
-                        )
-                    elif d["yontem"].startswith("3"):
-                        motor.resim_arka_planini_otomatik_sil_opencv(yol, kayit, self.log, tiras_px=tiras_px)
-                    else:
-                        mod = "sel" if d["yontem"].startswith("1") else "renk"
-                        motor.resim_rengini_seffaf_yap_akilli(yol, d["renk"], kayit, tol, mod, self.log, tiras_px=tiras_px)
-
-                self.log("TAMAMLANDI! Çıktı önizlemesi açılıyor...")
-                Clock.schedule_once(lambda dt: onizleme_penceresi_ac(kayit), 0.3)
-
-            self.arka_planda_calistir(islem)
-
-        popup = AyarPopup("Arka Plan Şeffaflaştır", alanlar, baslat)
-
-        # AyarPopup alt buton çubuğuna "Önizle" butonunu ekle
-        alt_cubuk = popup.content.children[0]
-        btn_onizle = Button(text="Önizle", background_color=(0.2, 0.45, 0.7, 1))
-        def _manuel_onizle(*a):
-            klasor = popup.degerler.get("klasor")
-            if not klasor:
-                return self.log("Önizleme için önce bir klasör seçin!")
-
-            yontem = popup.widgetlar["yontem"].text
-            tol = guvenli_int(popup.widgetlar["tol"].text, 35)
-            yum = guvenli_int(popup.widgetlar["yumusatma"].text, 45)
-            tiras_px = guvenli_int(popup.widgetlar["tiras"].text, 1)
-            renk = popup.degerler.get("renk", (255, 255, 255))
-            onizleme_klasoru = os.path.join(klasor, "_Onizleme_Gecici")
-            os.makedirs(onizleme_klasoru, exist_ok=True)
-
-            def tek_kare_isle(resim_yolu):
-                if yontem.startswith("4"):
-                    motor.resim_parlayan_nesne_seffaf_yap(resim_yolu, onizleme_klasoru, esik=tol, yumusatma=yum, log_cb=lambda m: None, tiras_px=tiras_px)
-                    ad, _ = os.path.splitext(os.path.basename(resim_yolu))
-                    return os.path.join(onizleme_klasoru, f"{ad}_seffaf.png")
-                elif yontem.startswith("3"):
-                    motor.resim_arka_planini_otomatik_sil_opencv(resim_yolu, onizleme_klasoru, lambda m: None, tiras_px=tiras_px)
-                    ad, _ = os.path.splitext(os.path.basename(resim_yolu))
-                    return os.path.join(onizleme_klasoru, f"{ad}_keskin_seffaf.png")
-                else:
-                    mod = "sel" if yontem.startswith("1") else "renk"
-                    motor.resim_rengini_seffaf_yap_akilli(resim_yolu, renk, onizleme_klasoru, tol, mod, lambda m: None, tiras_px=tiras_px)
-                    ad, _ = os.path.splitext(os.path.basename(resim_yolu))
-                    return os.path.join(onizleme_klasoru, f"{ad}_seffaf.png")
-
-            try:
-                CiktiOnizlemePopup(klasor, canli_isleyici=tek_kare_isle).open()
-            except Exception as err:
-                self.log(f"ÖNİZLEME HATASI: {err}")
-
-        btn_onizle.bind(on_release=_manuel_onizle)
-        alt_cubuk.add_widget(btn_onizle)
-        popup.open()
-
-    def menu_2_kirp(self):
-        alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
-            {"id": "ust", "tip": "metin", "etiket": "Üst (px):", "varsayilan": "0"},
-            {"id": "alt", "tip": "metin", "etiket": "Alt (px):", "varsayilan": "0"},
-            {"id": "sol", "tip": "metin", "etiket": "Sol (px):", "varsayilan": "0"},
-            {"id": "sag", "tip": "metin", "etiket": "Sağ (px):", "varsayilan": "0"},
-        ]
-        def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            miktar = {
-                1: guvenli_int(d["ust"], 0),
-                2: guvenli_int(d["alt"], 0),
-                3: guvenli_int(d["sol"], 0),
-                4: guvenli_int(d["sag"], 0)
-            }
-            self.arka_planda_calistir(lambda: motor.dinamik_kareleri_kirp(d["klasor"], f"{d['klasor']}_kirpilmis", miktar, self.log))
-        AyarPopup("Kenar Kırpma", alanlar, baslat).open()
-
-    def menu_3_isim(self):
-        alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
-            {"id": "metin", "tip": "metin", "etiket": "Silinecek:", "varsayilan": "_seffaf"},
-        ]
-        def baslat(d):
-            if not d["klasor"] or not d["metin"]: return self.log("HATA: Eksik bilgi!")
-            self.arka_planda_calistir(lambda: self.log(f"{motor.dosya_isimlerini_temizle(d['klasor'], d['metin'], self.log)} dosya düzenlendi."))
-        AyarPopup("İsimden Metin Sil", alanlar, baslat).open()
-
-    def menu_4_gif_ayir(self):
-        alanlar = [{"id": "gif", "tip": "dosya", "etiket": "GIF Seç:", "filtre": ["*.gif"]}]
-        def baslat(d):
-            if not d["gif"]: return self.log("HATA: GIF seçilmedi!")
-            ad, _ = os.path.splitext(os.path.basename(d["gif"]))
-            cikis = os.path.join(os.path.dirname(d["gif"]), f"{ad}_kareleri")
-            self.arka_planda_calistir(lambda: motor.gif_karelerini_ayir_ve_merkezle(d["gif"], cikis, odakli=False, log_cb=self.log))
-        AyarPopup("GIF -> PNG Ayır", alanlar, baslat).open()
-
-    def menu_5_roket(self):
-        alanlar = [
-            {"id": "gif", "tip": "dosya", "etiket": "GIF Seç:", "filtre": ["*.gif"]},
-            {"id": "govde", "tip": "renk", "etiket": "Gövde Rengi:"},
-            {"id": "kanat", "tip": "renk", "etiket": "Kanat Rengi:"},
-            {"id": "boyut", "tip": "metin", "etiket": "Tuval (G,Y):", "varsayilan": "600,600"},
-        ]
-        def baslat(d):
-            if not d["gif"]: return self.log("HATA: GIF seçilmedi!")
-            try:
-                parca = [int(x.strip()) for x in d["boyut"].split(",")]
-                if len(parca) != 2 or parca[0] <= 0 or parca[1] <= 0:
-                    raise ValueError
-                tuval = (parca[0], parca[1])
-            except Exception:
-                return self.log("HATA: Tuval boyutu 'Genişlik,Yükseklik' formatında olmalıdır (Örn: 600,600)!")
-
-            ad, _ = os.path.splitext(os.path.basename(d["gif"]))
-            cikis = os.path.join(os.path.dirname(d["gif"]), f"{ad}_odakli")
-            self.arka_planda_calistir(lambda: motor.gif_karelerini_ayir_ve_merkezle(d["gif"], cikis, True, d["govde"], d["kanat"], tuval, self.log))
-        AyarPopup("Roket Ortala", alanlar, baslat).open()
-
-    def menu_6_dondur(self):
-        alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
-            {"id": "yon", "tip": "secim", "etiket": "Yön:", "secenekler": ["1: 90° Sola", "2: 90° Sağa", "3: 180°", "4: Yatay Ayna", "5: Dikey Ayna"]},
-        ]
-        def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            self.arka_planda_calistir(lambda: motor.toplu_dondur_ve_aynala(d["klasor"], d["yon"][0], self.log))
-        AyarPopup("Döndür / Aynala", alanlar, baslat).open()
-
-    def menu_7_maske(self):
-        alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
-            {"id": "renk", "tip": "renk", "etiket": "Arka Plan:"},
-        ]
-        def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            self.arka_planda_calistir(lambda: motor.maske_ve_duz_renk_uret(d["klasor"], d["renk"], self.log))
-        AyarPopup("Maske & Düz Renk", alanlar, baslat).open()
-
-    def menu_8_boyut(self):
-        alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
-            {"id": "tip", "tip": "secim", "etiket": "Referans:", "secenekler": ["Genişlik (px)", "Yükseklik (px)", "Yüzde (%)"]},
-            {"id": "deger", "tip": "metin", "etiket": "Değer:", "varsayilan": "512"},
-            {"id": "cikti", "tip": "metin", "etiket": "Çıktı Adı:", "varsayilan": "Boyutlandirilmis"},
-        ]
-        def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            val = guvenli_float(d["deger"], 0.0)
-            if val <= 0:
-                return self.log("HATA: Geçerli bir pozitif sayı girin!")
-
-            yg = int(val) if "Genişlik" in d["tip"] else None
-            yy = int(val) if "Yükseklik" in d["tip"] else None
-            yz = (val / 100.0) if "Yüzde" in d["tip"] else None
-            cikis = os.path.join(d["klasor"], d["cikti"] or "Boyutlandirilmis")
-            self.arka_planda_calistir(lambda: motor.resimleri_orantili_boyutlandir(d["klasor"], cikis, yg, yy, yz, self.log))
-        AyarPopup("Boyutlandır", alanlar, baslat).open()
-
-    def menu_9_gif_yap(self):
-        alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
-            {"id": "ad", "tip": "metin", "etiket": "GIF Adı:", "varsayilan": "animasyon"},
-            {"id": "ms", "tip": "metin", "etiket": "Hız (ms):", "varsayilan": "100"},
-            {"id": "dongu", "tip": "secim", "etiket": "Döngü:", "secenekler": ["Evet", "Hayır"]},
-        ]
-        def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            hiz_ms = max(10, guvenli_int(d["ms"], 100))
-            self.arka_planda_calistir(lambda: motor.toplu_resimden_gif_uret(d["klasor"], d["ad"], hiz_ms, d["dongu"] == "Evet", self.log))
-        AyarPopup("GIF Üret", alanlar, baslat).open()
-
-    def menu_10_kanvas(self):
-        alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
-            {"id": "boyut", "tip": "metin", "etiket": "Boyut (G,Y):", "varsayilan": "1080,1920"},
-            {"id": "hiza", "tip": "secim", "etiket": "Hiza:", "secenekler": ["5-Merkez", "1-SolÜst", "2-OrtaÜst", "3-SağÜst", "4-SolOrta", "6-SağOrta", "7-SolAlt", "8-OrtaAlt", "9-SağAlt"]},
-            {"id": "dolgu", "tip": "secim", "etiket": "Dolgu:", "secenekler": ["Şeffaf", "Düz Renk", "Kenar Uzat", "Kenar Yansıt"]},
-            {"id": "renk", "tip": "renk", "etiket": "Renk:"},
-            {"id": "cikti", "tip": "metin", "etiket": "Çıktı Adı:", "varsayilan": "Genisletilmis_Kanvas"},
-        ]
-        def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
-            try:
-                parcalar = [int(x.strip()) for x in d["boyut"].split(",")]
-                if len(parcalar) != 2 or parcalar[0] <= 0 or parcalar[1] <= 0:
-                    raise ValueError
-                hw, hh = parcalar[0], parcalar[1]
-            except Exception:
-                return self.log("HATA: Boyut 'Genişlik,Yükseklik' formatında olmalıdır (Örn: 1080,1920)!")
-
-            hiza = int(d["hiza"][0])
-            dtip = "uzat" if "Uzat" in d["dolgu"] else ("yansit" if "Yansıt" in d["dolgu"] else "sabit")
-            r, g, b = d["renk"]
-            bgra = (b, g, r, 255) if d["dolgu"] == "Düz Renk" else (0, 0, 0, 0)
-            cikis = os.path.join(d["klasor"], d["cikti"] or "Genisletilmis_Kanvas")
-            self.arka_planda_calistir(lambda: motor.tuval_boyutunu_genislet_gelismis(d["klasor"], cikis, "hedef_boyut", None, hw, hh, hiza, dtip, bgra, self.log))
-        AyarPopup("Kanvas Genişlet", alanlar, baslat).open()
-
-    def menu_11_renk(self):
+    def _palet_ac(self, *args):
         RenkSeciciPopup(
-            on_renk_secildi=lambda rgb: self.log(f"Renk -> RGB: {rgb} | HEX: {motor.rgb_to_hex(rgb)}")
+            mevcut_rgba=self.tuval.aktif_renk,
+            on_renk_secildi=self._paletten_renk_geldi
         ).open()
 
-    def menu_12_video(self):
-        alanlar = [
-            {"id": "video", "tip": "dosya", "etiket": "Video Seç:", "filtre": ["*.mp4", "*.avi", "*.mov", "*.mkv", "*.webm"]},
-            {"id": "mod", "tip": "secim", "etiket": "Çıkarma Modu:", "secenekler": [
-                "1-Tüm Kareleri Al",
-                "2-Saniyede X Kare (FPS)",
-                "3-Her X Saniyede 1 Al",
-                "4-Her N Karede 1 Al"
-            ]},
-            {"id": "deger", "tip": "metin", "etiket": "Değer (X / N):", "varsayilan": "2"},
-            {"id": "cikti", "tip": "metin", "etiket": "Klasör Adı:", "varsayilan": ""},
-        ]
-        def baslat(d):
-            if not d["video"]:
-                return self.log("HATA: Video seçilmedi!")
-            ad, _ = os.path.splitext(os.path.basename(d["video"]))
-            klasor_adi = d["cikti"] if d["cikti"] else f"{ad}_kareleri"
-            cikis = os.path.join(os.path.dirname(d["video"]), klasor_adi)
+    def _paletten_renk_geldi(self, rgba):
+        self.tuval.aktif_renk = rgba
+        self._renk_guncelle(rgba)
 
-            if d["mod"].startswith("1"):
-                secilen_mod = "tum"
-            elif d["mod"].startswith("2"):
-                secilen_mod = "fps"
-            elif d["mod"].startswith("3"):
-                secilen_mod = "saniye"
-            else:
-                secilen_mod = "adim"
+    def _renk_guncelle(self, rgba):
+        r, g, b, a = rgba
+        self.renk_onizleme.background_color = (r / 255.0, g / 255.0, b / 255.0, max(0.2, a / 255.0))
+        parlak = (r * 299 + g * 587 + b * 114) / 1000 > 128
+        self.renk_onizleme.color = (0, 0, 0, 1) if parlak else (1, 1, 1, 1)
+        self.renk_onizleme.text = f"Palet %{int(a / 2.55)}"
 
-            val = max(0.1, guvenli_float(d["deger"], 1.0))
-            self.arka_planda_calistir(lambda: motor.videoyu_png_karelerine_ayir(d["video"], cikis, secilen_mod, val, self.log))
-        AyarPopup("Video -> PNG Kareleri", alanlar, baslat).open()
+    def _mod_sec(self, yeni_mod):
+        self.tuval.mod = yeni_mod
+        self.tuval.yapistirma_bekliyor = False
+        if yeni_mod != "cokgen":
+            self.tuval.cokgen_noktalar = []
+        if yeni_mod != "sec":
+            self.tuval.secim_kutu = None
+        self.tuval._ciz()
 
-    def menu_13_bolgesel_anim(self):
-        DosyaSeciciPopup(
-            secim_modu="dosya",
-            filtre=["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"],
-            on_secim=self._menu_13_bolge_sec
-        ).open()
+        pasif = (0.24, 0.28, 0.34, 1)
+        buton_harita = {
+            "damlalik": (self.btn_damlalik, (0.20, 0.65, 0.45, 1)),
+            "kalem": (self.btn_kalem, (0.15, 0.70, 0.75, 1)),
+            "firca": (self.btn_firca, (0.85, 0.45, 0.15, 1)),
+            "silgi": (self.btn_silgi, (0.85, 0.25, 0.30, 1)),
+            "kova": (self.btn_kova, (0.25, 0.50, 0.85, 1)),
+            "yazi": (self.btn_yazi, (0.75, 0.35, 0.65, 1)),
+            "daire": (self.btn_daire, (0.20, 0.60, 0.75, 1)),
+            "duzgun": (self.btn_duzgun, (0.45, 0.45, 0.80, 1)),
+            "cokgen": (self.btn_cokgen, (0.65, 0.35, 0.75, 1)),
+            "sec": (self.btn_sec, (0.80, 0.65, 0.15, 1)),
+            "kaydir": (self.btn_kaydir, (0.45, 0.45, 0.55, 1)),
+        }
+        for ad, (btn, aktif_renk) in buton_harita.items():
+            btn.background_color = aktif_renk if ad == yeni_mod else pasif
 
-    def _menu_13_bolge_sec(self, resim_yolu):
-        CokluBolgeSeciciPopup(
-            resim_yolu,
-            on_tamam=lambda bolgeler: self._menu_13_ayar_ac(resim_yolu, bolgeler)
-        ).open()
+    def _firca_degistir(self, inst, val):
+        cap = int(val)
+        self.tuval.firca_yaricap = cap
+        self.firca_lbl.text = f"Boyut: {cap}"
 
-    def _menu_13_ayar_ac(self, resim_yolu, bolgeler):
-        bolge_satir_renkleri = [
-            (0.12, 0.32, 0.20, 0.95),
-            (0.12, 0.25, 0.38, 0.95),
-            (0.35, 0.31, 0.12, 0.95),
-            (0.36, 0.14, 0.25, 0.95),
-            (0.29, 0.15, 0.36, 0.95),
-        ]
+    def _zoom_degistir(self, inst, val):
+        z = round(float(val), 2)
+        self.tuval.zoom_ayarla(z)
+        self.zoom_lbl.text = f"Zoom: {z:.1f}x"
 
-        alanlar = [
-            {"id": "kare_sayisi", "tip": "metin", "etiket": "Toplam Kare:", "varsayilan": "8"},
-            {"id": "cikti", "tip": "metin", "etiket": "Klasör Adı:", "varsayilan": ""},
-        ]
-        for idx, b_veri in enumerate(bolgeler, 1):
-            ton = bolge_satir_renkleri[(idx - 1) % len(bolge_satir_renkleri)]
-            elle_kok_var = len(b_veri.get("kok_cizgi", [])) >= 2
-
-            alanlar.append(
-                {"id": f"tip_{idx}", "tip": "secim", "etiket": f"#{idx} Hareket:", "secenekler": ["3-Kombine Yüzme", "1-Salınım/Dalga", "2-Uzama/Kısalma"], "renk_tonu": ton}
-            )
-            if not elle_kok_var:
-                alanlar.append(
-                    {"id": f"kok_{idx}", "tip": "secim", "etiket": f"#{idx} Sabit Kök:", "secenekler": ["1-Sol Sabit", "2-Sağ Sabit", "3-Üst Sabit", "4-Alt Sabit"], "renk_tonu": ton}
-                )
-            alanlar.extend([
-                {"id": f"genlik_{idx}", "tip": "metin", "etiket": f"#{idx} Esneme (px):", "varsayilan": "20", "renk_tonu": ton},
-                {"id": f"dalga_{idx}", "tip": "secim", "etiket": f"#{idx} Kıvrım:", "secenekler": ["1-Hafif Kıvrım", "0-Düz Salınım", "2-S-Dalga"], "renk_tonu": ton},
-            ])
-            if idx > 1:
-                alanlar.append(
-                    {"id": f"zit_{idx}", "tip": "secim", "etiket": f"#{idx} Yön Fazı:", "secenekler": ["Aynı Yön", "Ters (Zıt) Yön"], "renk_tonu": ton}
-                )
-
-        def ayar_sozlugu_topla(kaynak_dict):
-            import math
-            kok_map = {"1": "sol", "2": "sag", "3": "ust", "4": "alt"}
-            liste = []
-            for idx, b_veri in enumerate(bolgeler, 1):
-                elle_kok_var = len(b_veri.get("kok_cizgi", [])) >= 2
-                kok_yonu = "elle" if elle_kok_var else kok_map.get(kaynak_dict.get(f"kok_{idx}", "1")[0], "sol")
-                liste.append({
-                    "rect": b_veri["rect"],
-                    "noktalar": b_veri.get("noktalar", []),
-                    "kok_cizgi": b_veri.get("kok_cizgi", []),
-                    "hareket_tipi": kaynak_dict[f"tip_{idx}"][0],
-                    "kok_yonu": kok_yonu,
-                    "genlik_px": guvenli_int(kaynak_dict[f"genlik_{idx}"], 20),
-                    "dalga_sayisi": float(kaynak_dict[f"dalga_{idx}"][0]),
-                    "faz_farki": math.pi if (idx > 1 and kaynak_dict.get(f"zit_{idx}", "").startswith("Ters")) else 0.0
-                })
-            return liste
-
-        def baslat(d):
-            bolge_ayarlari = ayar_sozlugu_topla(d)
-            ad, _ = os.path.splitext(os.path.basename(resim_yolu))
-            klasor_adi = d["cikti"] if d["cikti"] else f"{ad}_coklu_anim"
-            cikis = os.path.join(os.path.dirname(resim_yolu), klasor_adi)
-            kare_sayisi = max(2, guvenli_int(d["kare_sayisi"], 8))
-
-            self.arka_planda_calistir(
-                lambda: motor.coklu_bolgesel_animasyon_uret(resim_yolu, cikis, bolge_ayarlari, kare_sayisi, self.log)
-            )
-
-        popup = AyarPopup(f"Bölge Ayarları ({len(bolgeler)} Bölge)", alanlar, baslat)
-
-        alt_cubuk = popup.content.children[0]
-        btn_onizle = Button(text="Önizle (Oynat)", background_color=(0.20, 0.48, 0.78, 1), bold=True)
-
-        def _canli_animasyon_onizle(*a):
-            anlik_veriler = dict(popup.degerler)
-            for k, w in popup.widgetlar.items():
-                anlik_veriler[k] = w.text.strip()
-
-            bolge_ayarlari = ayar_sozlugu_topla(anlik_veriler)
-            kare_sayisi = max(2, guvenli_int(anlik_veriler.get("kare_sayisi"), 8))
-            kareler = motor.coklu_bolgesel_animasyon_onizleme_uret(resim_yolu, bolge_ayarlari, kare_sayisi)
-            if kareler:
-                AnimasyonOnizlemePopup(kareler).open()
-            else:
-                self.log("Önizleme kareleri oluşturulamadı.")
-
-        btn_onizle.bind(on_release=_canli_animasyon_onizle)
-        alt_cubuk.add_widget(btn_onizle)
-        popup.open()
-
-    def menu_14_manuel_hizala(self):
-        DosyaSeciciPopup(
-            secim_modu="klasor",
-            on_secim=lambda yol: ManuelHizalamaPopup(yol, log_cb=self.log).open()
-        ).open()
-
-    def menu_15_seffaf_silgi(self):
-        DosyaSeciciPopup(
-            secim_modu="klasor",
-            on_secim=lambda yol: SeffafSilgiPopup(yol, log_cb=self.log).open()
-        ).open()
-
-    def menu_16_seffaf_boyama(self):
-        from kivy.uix.popup import Popup
-        from kivy.uix.boxlayout import BoxLayout
-        from kivy.uix.button import Button
-        from kivy.uix.label import Label
-
-        secim_pop = Popup(title="Şeffaf Çizim & Boyama", size_hint=(0.85, 0.36))
-        kutu = BoxLayout(orientation="vertical", padding=12, spacing=10)
-        kutu.add_widget(Label(text="Nasıl devam etmek istersiniz?", font_size="14sp", bold=True))
-
-        btn_mevcut = Button(
-            text="Mevcut Resimleri Düzenle",
-            font_size="13.5sp", bold=True,
-            background_color=(0.20, 0.55, 0.75, 1)
-        )
-        btn_yeni = Button(
-            text="+ Yeni Boş Tuval Oluştur",
-            font_size="13.5sp", bold=True,
-            background_color=(0.15, 0.65, 0.35, 1)
-        )
-        btn_iptal = Button(
-            text="İptal",
-            size_hint_y=0.75, font_size="12.5sp",
-            background_color=(0.60, 0.25, 0.25, 1)
-        )
-
-        def _mevcut_secildi(*a):
-            secim_pop.dismiss()
-            DosyaSeciciPopup(
-                secim_modu="klasor",
-                on_secim=lambda yol: SeffafBoyamaPopup(yol, log_cb=self.log, yeni_tuval_baslat=False).open()
-            ).open()
-
-        def _yeni_secildi(*a):
-            secim_pop.dismiss()
-            DosyaSeciciPopup(
-                secim_modu="klasor",
-                on_secim=lambda yol: SeffafBoyamaPopup(yol, log_cb=self.log, yeni_tuval_baslat=True).open()
-            ).open()
-
-        btn_mevcut.bind(on_release=_mevcut_secildi)
-        btn_yeni.bind(on_release=_yeni_secildi)
-        btn_iptal.bind(on_release=lambda *a: secim_pop.dismiss())
-
-        kutu.add_widget(btn_mevcut)
-        kutu.add_widget(btn_yeni)
-        kutu.add_widget(btn_iptal)
-        secim_pop.content = kutu
-        secim_pop.open()
 
 if __name__ == "__main__":
-    MedyaStudyosuApp().run()
+    SeffafCizimApp().run()
