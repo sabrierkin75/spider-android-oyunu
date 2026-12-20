@@ -58,5 +58,5 @@ jobs:
     - name: Üretilen APK Dosyasını Artifact Olarak Yükle
       uses: actions/upload-artifact@v4
       with:
-        name: ÇizBoya_arm64-v8a_1.0.0_final
+        name: ÇizBoya_1.0.0_final
         path: bin/*.apk
