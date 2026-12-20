@@ -91,6 +91,20 @@
             "bg_h.png",
             "bg_v.png"
         ],
+        "BOGA": [
+            "0.png",
+            "1.png",
+            "10.png",
+            "11.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png",
+            "8.png",
+            "9.png"
+        ],
         "BSHEEP": [
             "0.png",
             "1.png",
@@ -142,6 +156,18 @@
             "9.png",
             "bg_h.png",
             "bg_v.png"
+        ],
+        "ESEK": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png",
+            "8.png",
+            "9.png"
         ],
         "ESHEEP": [
             "0.png",
@@ -1060,7 +1086,7 @@
             "7.png"
         ],
         "BALIK5": [
-            "0.png",
+            "0_1797683735374.png",
             "1.png",
             "2.png",
             "3.png",
@@ -1070,7 +1096,7 @@
             "7.png"
         ],
         "BALIK6": [
-            "0.png",
+            "0_1797683735462.png",
             "1.png",
             "2.png",
             "3.png",
@@ -1440,6 +1466,40 @@
             "8.png",
             "9.png"
         ],
+        "GARGANTUA": [
+            "0.png",
+            "1.png",
+            "10.png",
+            "11.png",
+            "12.png",
+            "13.png",
+            "14.png",
+            "15.png",
+            "16.png",
+            "17.png",
+            "18.png",
+            "19.png",
+            "2.png",
+            "20.png",
+            "21.png",
+            "22.png",
+            "23.png",
+            "24.png",
+            "25.png",
+            "26.png",
+            "27.png",
+            "28.png",
+            "29.png",
+            "3.png",
+            "30.png",
+            "31.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png",
+            "8.png",
+            "9.png"
+        ],
         "GM": [
             "0.png",
             "1.png",
@@ -1704,11 +1764,30 @@
         "METEOR2": [
             "0.png",
             "1.png",
+            "10.png",
+            "11.png",
+            "12.png",
+            "13.png",
+            "14.png",
+            "15.png",
+            "16.png",
+            "17.png",
+            "18.png",
+            "19.png",
             "2.png",
+            "20.png",
+            "21.png",
+            "22.png",
+            "23.png",
+            "24.png",
+            "25.png",
             "3.png",
             "4.png",
             "5.png",
-            "6.png"
+            "6.png",
+            "7.png",
+            "8.png",
+            "9.png"
         ],
         "METEOR3": [
             "0.png",
