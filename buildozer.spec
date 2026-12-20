@@ -4,13 +4,13 @@ package.name = cizboya
 package.domain = org.sabrierkin
 
 source.dir = .
-source.include_exts = py,png,jpg,kv,atlas,json
+source.include_exts = py,png,jpg,kv,atlas
 # Proje dizininde setup.py algılanması için şu satırın önündeki '#' işaretini kaldırın veya ekleyin:
 android.ignore_setup_py = True
 icon.filename = %(source.dir)s/cizboya.png
 version = 1.0.0
 # Gerekli paketleri ekleyin (ffpyplayer video->png için yerleşik FFmpeg sağlar)
-requirements = python3,kivy==2.3.0,pyjnius,android,numpy,pillow,opencv,ffpyplayer
+requirements = python3,kivy==2.3.0,pillow,pyjnius,android
 
 orientation = portrait, landscape
 fullscreen = 1
