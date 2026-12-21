@@ -139,15 +139,14 @@ class CreatureOverlayApp(App):
         self.big_wall_interval = 120.0
 
         Window.bind(on_resize=self.on_window_resize)
-        if not ANDROID_AVAILABLE:
-            Window.bind(
-                on_key_down=self.on_key_down,
-                on_key_up=self.on_key_up,
-                on_joy_button_down=self.on_joy_button_down,
-                on_joy_button_up=self.on_joy_button_up,
-                on_joy_hat=self.on_joy_hat,
-                on_joy_axis=self.on_joy_axis
-            )
+        Window.bind(
+            on_key_down=self.on_key_down,
+            on_key_up=self.on_key_up,
+            on_joy_button_down=self.on_joy_button_down,
+            on_joy_button_up=self.on_joy_button_up,
+            on_joy_hat=self.on_joy_hat,
+            on_joy_axis=self.on_joy_axis
+        )
 
         if ANDROID_AVAILABLE:
             try:
@@ -161,7 +160,17 @@ class CreatureOverlayApp(App):
                     decor.setFocusableInTouchMode(True)
                     decor.requestFocus()
                     decor.setOnKeyListener(self._native_key_listener)
+
+                    # SDL2Surface (gerçek odaklanan alt görünüm) için de bağla
+                    content = activity.findViewById(16908290)  # android.R.id.content
+                    if content and content.getChildCount() > 0:
+                        sdl_view = content.getChildAt(0)
+                        sdl_view.setFocusable(True)
+                        sdl_view.setFocusableInTouchMode(True)
+                        sdl_view.requestFocus()
+                        sdl_view.setOnKeyListener(self._native_key_listener)
                 _attach_key_listener()
+                Clock.schedule_once(lambda dt: _attach_key_listener(), 1.0)
             except Exception as e:
                 print(f"Native Key Hata: {e}")
 
