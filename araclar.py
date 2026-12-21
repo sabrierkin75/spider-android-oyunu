@@ -39,6 +39,9 @@ try:
         @java_method('(Landroid/view/View;ILandroid/view/KeyEvent;)Z')
         def onKey(self, view, keyCode, event):
             action = event.getAction()
+            repeat_count = event.getRepeatCount()
+            if action == 0 and repeat_count > 0:
+                return True
             Clock.schedule_once(lambda dt: self.app._handle_android_native_key(keyCode, action))
             if keyCode not in (24, 25, 164):
                 return True
@@ -54,6 +57,9 @@ except ImportError:
 
     def force_fullscreen():
         pass
+
+    def run_on_ui_thread(func):
+        return func
 
     class AndroidKeyListener:
         def __init__(self, app_ref):

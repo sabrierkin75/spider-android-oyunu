@@ -21,7 +21,7 @@ from kivy.config import Config
 Config.set('graphics', 'resizable', '1')
 Window.clearcolor = (0.12, 0.12, 0.12, 1)
 
-from araclar import ANDROID_AVAILABLE, activity, force_fullscreen, AndroidKeyListener, set_screen_awake, request_all_files_access, ParticleEmitter
+from araclar import ANDROID_AVAILABLE, activity, force_fullscreen, run_on_ui_thread, AndroidKeyListener, set_screen_awake, request_all_files_access, ParticleEmitter
 from motor import KivySpiderEntity
 
 class CreatureOverlayApp(App):
@@ -139,14 +139,15 @@ class CreatureOverlayApp(App):
         self.big_wall_interval = 120.0
 
         Window.bind(on_resize=self.on_window_resize)
-        Window.bind(
-            on_key_down=self.on_key_down,
-            on_key_up=self.on_key_up,
-            on_joy_button_down=self.on_joy_button_down,
-            on_joy_button_up=self.on_joy_button_up,
-            on_joy_hat=self.on_joy_hat,
-            on_joy_axis=self.on_joy_axis
-        )
+        if not ANDROID_AVAILABLE:
+            Window.bind(
+                on_key_down=self.on_key_down,
+                on_key_up=self.on_key_up,
+                on_joy_button_down=self.on_joy_button_down,
+                on_joy_button_up=self.on_joy_button_up,
+                on_joy_hat=self.on_joy_hat,
+                on_joy_axis=self.on_joy_axis
+            )
 
         if ANDROID_AVAILABLE:
             try:
@@ -236,7 +237,7 @@ class CreatureOverlayApp(App):
         KEY_DOWN = (274, 20, 1073741905)
         KEY_LEFT = (276, 21, 1073741904)
         KEY_RIGHT = (275, 22, 1073741903)
-        KEY_OK = (13, 32, 23, 66, 160, 1073741912)
+        KEY_OK = (13, 32, 23, 66, 96, 109, 160, 353, 1073741912)
         KEY_BACK = (27, 4, 1073742094)
 
         if key in KEY_BACK:
@@ -300,9 +301,10 @@ class CreatureOverlayApp(App):
                 return True
 
             elif key in KEY_OK:
-                if not getattr(self, "remote_ok_held", False) and not getattr(self, "grabbed_by_remote", None):
-                    self.remote_ok_held = True
-                    self.trigger_cursor_press()
+                target = item.get("ok") if isinstance(item, dict) else item
+                if target and not getattr(target, "disabled", False):
+                    target.dispatch('on_press')
+                    Clock.schedule_once(lambda dt, t=target: t.dispatch('on_release'), 0.08)
                 return True
 
         if not self.ui_visible:
@@ -332,7 +334,7 @@ class CreatureOverlayApp(App):
         KEY_DOWN = (274, 20, 1073741905)
         KEY_LEFT = (276, 21, 1073741904)
         KEY_RIGHT = (275, 22, 1073741903)
-        KEY_OK = (13, 32, 23, 66, 160, 1073741912)
+        KEY_OK = (13, 32, 23, 66, 96, 109, 160, 353, 1073741912)
 
         if key in KEY_UP or key in KEY_DOWN:
             self.cursor_vy = 0
@@ -1374,6 +1376,16 @@ class CreatureOverlayApp(App):
                 )
             except Exception as e:
                 print(f"İzin hatası: {e}")
+
+        if ANDROID_AVAILABLE and hasattr(self, '_native_key_listener'):
+            @run_on_ui_thread
+            def _rebind_focus():
+                decor = activity.getWindow().getDecorView()
+                decor.setFocusable(True)
+                decor.setFocusableInTouchMode(True)
+                decor.requestFocus()
+                decor.setOnKeyListener(self._native_key_listener)
+            Clock.schedule_once(lambda dt: _rebind_focus(), 0.5)
 
     def on_wall_touch(self, widget, touch):
         if self.ui_visible and touch.y < self.SCREEN_HEIGHT * 0.90:
