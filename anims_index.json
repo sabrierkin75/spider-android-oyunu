@@ -103,7 +103,9 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png"
+            "9.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "BSHEEP": [
             "0.png",
@@ -167,7 +169,9 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png"
+            "9.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "ESHEEP": [
             "0.png",
@@ -367,8 +371,6 @@
             "7.png",
             "8.png",
             "9.png",
-            "bg4_h.png",
-            "bg4_v.png",
             "bg_h.png",
             "bg_v.png"
         ],
@@ -1086,7 +1088,7 @@
             "7.png"
         ],
         "BALIK5": [
-            "0_1797683735374.png",
+            "0.png",
             "1.png",
             "2.png",
             "3.png",
@@ -1096,7 +1098,7 @@
             "7.png"
         ],
         "BALIK6": [
-            "0_1797683735462.png",
+            "0.png",
             "1.png",
             "2.png",
             "3.png",
@@ -1386,10 +1388,6 @@
             "bg6_v.png",
             "bg7_h.png",
             "bg7_v.png",
-            "bg8_h.png",
-            "bg8_v.png",
-            "bg9_h.png",
-            "bg9_v.png",
             "bg_h.png",
             "bg_v.png"
         ],
