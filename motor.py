@@ -629,7 +629,9 @@ class KivySpiderEntity:
                     fx = -1
 
         self.rot_transform.angle = t_ang + (self.roll_angle * fx)
-        self.scale_transform.x, self.scale_transform.y = fx, fy
+        scale_mult = (1.0 + min(1.0, self.grab_timer / 3.0) * 0.5) if self.is_grabbed else 1.0
+        self.scale_transform.x = fx * scale_mult
+        self.scale_transform.y = fy * scale_mult
 
         if self.textures and self.anim_time > (local.get("anim_speed", 80) / 1000.0) and self.total_frames > 0:
             if self.is_grabbed or math.sqrt(self.vx ** 2 + self.vy ** 2) > 5:

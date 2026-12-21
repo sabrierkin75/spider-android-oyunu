@@ -300,9 +300,9 @@ class CreatureOverlayApp(App):
                 return True
 
             elif key in KEY_OK:
-                target = item.get("ok") if isinstance(item, dict) else item
-                if target and not getattr(target, "disabled", False):
-                    target.trigger_action(duration=0.05)
+                if not getattr(self, "remote_ok_held", False) and not getattr(self, "grabbed_by_remote", None):
+                    self.remote_ok_held = True
+                    self.trigger_cursor_press()
                 return True
 
         if not self.ui_visible:
@@ -344,6 +344,8 @@ class CreatureOverlayApp(App):
         return False
 
     def trigger_cursor_press(self):
+        if getattr(self, 'grabbed_by_remote', None) in self.spider_list:
+            return
         for i, wall in enumerate(list(self.walls)):
             r = wall["rect"]
             if r[0] <= self.cursor_x <= r[0] + r[2] and r[1] <= self.cursor_y <= r[1] + r[3]:
