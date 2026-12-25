@@ -2437,8 +2437,9 @@ class AkilliIsaretlemePopup(Popup):
 
         renk_bgr = (60, 245, 90) if self.mod == "koru" else ((60, 60, 245) if self.mod == "sil" else (245, 190, 60))
         motor.cv2.circle(tuval_zoom, (zoom_yaricap, zoom_yaricap), max(1, r_piksel), renk_bgr, 1)
-        motor.cv2.line(tuval_zoom, (zoom_yaricap - 6, zoom_yaricap), (zoom_yaricap + 6, zoom_yaricap), (255, 255, 255), 1)
-        motor.cv2.line(tuval_zoom, (zoom_yaricap, zoom_yaricap - 6), (zoom_yaricap, zoom_yaricap + 6), (255, 255, 255), 1)
+        motor.cv2.circle(tuval_zoom, (zoom_yaricap, zoom_yaricap), max(5, r_piksel + 7), (220, 220, 220), 1)
+        motor.cv2.line(tuval_zoom, (zoom_yaricap - 4, zoom_yaricap), (zoom_yaricap + 4, zoom_yaricap), (255, 255, 255), 1)
+        motor.cv2.line(tuval_zoom, (zoom_yaricap, zoom_yaricap - 4), (zoom_yaricap, zoom_yaricap + 4), (255, 255, 255), 1)
 
         rgb = motor.cv2.cvtColor(tuval_zoom, motor.cv2.COLOR_BGR2RGB)
         rgb = motor.cv2.flip(rgb, 0)
