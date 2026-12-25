@@ -17,7 +17,7 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 
 import motor
-from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup, SeffafBoyamaPopup
+from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup, SeffafBoyamaPopup, AkilliIsaretlemePopup
 
 def guvenli_int(deger, varsayilan=0):
     try:
@@ -522,6 +522,7 @@ class AyarPopup(Popup):
         alt.add_widget(btn_iptal)
         alt.add_widget(btn_ok)
         ana.add_widget(alt)
+        self.alt_cubuk = alt
 
         self.content = ana
 
@@ -824,7 +825,6 @@ class MedyaStudyosuApp(App):
         popup = AyarPopup("Arka Plan Şeffaflaştır", alanlar, baslat)
 
         # AyarPopup alt buton çubuğuna "Önizle" butonunu ekle
-        alt_cubuk = popup.content.children[0]
         btn_onizle = Button(text="Önizle", background_color=(0.2, 0.45, 0.7, 1))
         def _manuel_onizle(*a):
             klasor = popup.degerler.get("klasor")
@@ -860,7 +860,21 @@ class MedyaStudyosuApp(App):
                 self.log(f"ÖNİZLEME HATASI: {err}")
 
         btn_onizle.bind(on_release=_manuel_onizle)
-        alt_cubuk.add_widget(btn_onizle)
+        popup.alt_cubuk.add_widget(btn_onizle)
+
+        btn_isaretle = Button(text="İşaretle", background_color=(0.85, 0.45, 0.12, 1), bold=True)
+        def _isaretle_ekrani_ac(*a):
+            klasor = popup.degerler.get("klasor")
+            if not klasor:
+                return self.log("İşaretleme için önce bir klasör seçin!")
+            cikti_adi = popup.widgetlar["cikti"].text.strip() or "Seffaf_Sonuclar"
+            hedef_klasor = os.path.join(klasor, cikti_adi)
+            popup.dismiss()
+            AkilliIsaretlemePopup(klasor, cikti_klasoru=hedef_klasor, log_cb=self.log).open()
+
+        btn_isaretle.bind(on_release=_isaretle_ekrani_ac)
+        popup.alt_cubuk.add_widget(btn_isaretle)
+
         popup.open()
 
     def menu_2_kirp(self):
@@ -1134,8 +1148,23 @@ class MedyaStudyosuApp(App):
             else:
                 self.log("Önizleme kareleri oluşturulamadı.")
 
-        btn_onizle.bind(on_release=_canli_animasyon_onizle)
+        btn_onizle.bind(on_release=_manuel_onizle)
         alt_cubuk.add_widget(btn_onizle)
+
+        # YENİ: Yeşil / Kırmızı İşaretleme Ekranını Açan Buton
+        btn_isaretle = Button(text="İşaretle", background_color=(0.15, 0.65, 0.35, 1), bold=True)
+        def _isaretle_ekrani_ac(*a):
+            klasor = popup.degerler.get("klasor")
+            if not klasor:
+                return self.log("İşaretleme için önce bir klasör seçin!")
+            cikti_adi = popup.widgetlar["cikti"].text.strip() or "Seffaf_Sonuclar"
+            hedef_klasor = os.path.join(klasor, cikti_adi)
+            popup.dismiss()
+            AkilliIsaretlemePopup(klasor, cikti_klasoru=hedef_klasor, log_cb=self.log).open()
+
+        btn_isaretle.bind(on_release=_isaretle_ekrani_ac)
+        alt_cubuk.add_widget(btn_isaretle)
+
         popup.open()
 
     def menu_14_manuel_hizala(self):

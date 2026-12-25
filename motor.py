@@ -217,6 +217,63 @@ def resim_arka_planini_otomatik_sil_opencv(dosya_yolu, kayit_klasoru, log_cb=pri
         log_cb(f" — Hata ({os.path.basename(dosya_yolu)}): {e}")
         return False
 
+def akilli_isaretli_kesim(img_bgra, koru_maske=None, sil_maske=None, tiras_px=0):
+    """
+    Kırmızı işaretlemeye gerek kalmadan, yalnızca Yeşil (koru_maske) işaretlenen
+    bölgeyi ve şekil sınırlarını koruyup dışındaki her yeri otomatik siler.
+    """
+    bgr = img_bgra[:, :, :3].copy()
+    h, w = bgr.shape[:2]
+
+    koru_var = koru_maske is not None and np.any(koru_maske > 0)
+    sil_var = sil_maske is not None and np.any(sil_maske > 0)
+
+    if not koru_var:
+        return img_bgra.copy()
+
+    yumusak_bgr = cv2.bilateralFilter(bgr, d=5, sigmaColor=45, sigmaSpace=45)
+
+    # Yeşil işaretlenen alanın dışındaki her yeri başlangıçta KESİN ARKA PLAN (GC_BGD) yap
+    gc_maske = np.full((h, w), cv2.GC_BGD, dtype=np.uint8)
+
+    # Yeşil çizginin hemen çevresine (12 px) şekli tamamlaması için esnek alan tanı
+    genis_alan = cv2.dilate(koru_maske, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25)), iterations=1)
+    gc_maske[genis_alan > 0] = cv2.GC_PR_FGD
+    gc_maske[koru_maske > 0] = cv2.GC_FGD
+
+    # Eğer isteğe bağlı kırmızı çizildiyse orayı da kesin sil
+    if sil_var:
+        gc_maske[sil_maske > 0] = cv2.GC_BGD
+
+    bgdModel = np.zeros((1, 65), np.float64)
+    fgdModel = np.zeros((1, 65), np.float64)
+
+    try:
+        cv2.grabCut(yumusak_bgr, gc_maske, None, bgdModel, fgdModel, 8, cv2.GC_INIT_WITH_MASK)
+    except Exception:
+        pass
+
+    sekil_maske = np.where((gc_maske == cv2.GC_FGD) | (gc_maske == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
+
+    # Sadece yeşil işaretle temas eden parçaları tut, dışındaki her şeyi sil
+    num_labels, labels = cv2.connectedComponents(sekil_maske)
+    temas_edenler = np.unique(labels[koru_maske > 0])
+    temiz_sekil = np.zeros_like(sekil_maske)
+    for lbl in temas_edenler:
+        if lbl > 0:
+            temiz_sekil[labels == lbl] = 255
+
+    if np.any(temiz_sekil > 0):
+        sekil_maske = temiz_sekil
+
+    # Kullanıcının yeşil çizdiği yerleri kesin koru
+    sekil_maske[koru_maske > 0] = 255
+    if sil_var:
+        sekil_maske[sil_maske > 0] = 0
+
+    yumusak_alpha = cv2.GaussianBlur(sekil_maske, (3, 3), 0)
+    return cv2.merge([bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2], yumusak_alpha])
+
 def dosya_isimlerini_temizle(hedef_dizin, silinecek_metin, log_cb=print):
     dosyalar = os.listdir(hedef_dizin)
     degisen = 0
