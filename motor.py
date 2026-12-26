@@ -1008,3 +1008,321 @@ def coklu_bolgesel_animasyon_onizleme_uret(resim_yolu, bolge_ayarlari, kare_sayi
 
     return kareler_rgba
 
+def _android_bitmap_to_bgr(bmp):
+    """Android Bitmap nesnesini PyJNIus tampon hatasına düşmeden BGR NumPy dizisine çevirir."""
+    from jnius import autoclass
+    CompressFormat = autoclass("android.graphics.Bitmap$CompressFormat")
+    ByteArrayOutputStream = autoclass("java.io.ByteArrayOutputStream")
+
+    baos = ByteArrayOutputStream()
+    bmp.compress(CompressFormat.JPEG, 90, baos)
+    veri = bytes(baos.toByteArray())
+    baos.close()
+
+    arr = np.frombuffer(veri, dtype=np.uint8)
+    return cv2.imdecode(arr, cv2.IMREAD_COLOR)
+
+
+def video_kare_ve_bilgi_getir(video_yolu, zaman_sn=0.0):
+    """Android MediaMetadataRetriever veya OpenCV ile videonun bilgilerini ve istenen saniyedeki karesini (BGR) döner."""
+    if not video_yolu or not os.path.exists(video_yolu):
+        return None, 30.0, 0.0, 640, 360
+
+    son_hata = ""
+
+    # 1. Android Yerleşik Çözücü (Pydroid 3 ve APK için)
+    try:
+        from jnius import autoclass
+        Build_VERSION = autoclass("android.os.Build$VERSION")
+        MediaMetadataRetriever = autoclass("android.media.MediaMetadataRetriever")
+
+        retriever = MediaMetadataRetriever()
+        retriever.setDataSource(video_yolu)
+
+        sure_str = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+        sure_sn = (int(sure_str) / 1000.0) if sure_str else 0.0
+
+        toplam_kare = 0
+        if Build_VERSION.SDK_INT >= 28:
+            kare_str = retriever.extractMetadata(32)
+            if kare_str and int(kare_str) > 0:
+                toplam_kare = int(kare_str)
+
+        fps = (toplam_kare / sure_sn) if (toplam_kare > 0 and sure_sn > 0) else 30.0
+
+        hedef_us = int(max(0.0, min(sure_sn, zaman_sn)) * 1_000_000)
+        bmp = retriever.getFrameAtTime(hedef_us, 3)  # OPTION_CLOSEST = 3
+        if bmp is None:
+            bmp = retriever.getFrameAtTime(-1)
+        retriever.release()
+
+        if bmp is not None:
+            w = bmp.getWidth()
+            h = bmp.getHeight()
+            bgr = _android_bitmap_to_bgr(bmp)
+            bmp.recycle()
+            if bgr is not None:
+                return bgr, fps, round(sure_sn, 2), w, h
+    except Exception as e:
+        son_hata = str(e)
+
+    # 2. Masaüstü OpenCV Yedek Çözücü
+    try:
+        cap = cv2.VideoCapture(video_yolu)
+        if cap.isOpened():
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            if not fps or fps <= 0 or math.isnan(fps):
+                fps = 30.0
+            toplam_kare = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 640
+            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 360
+            sure_sn = round(toplam_kare / fps, 2) if toplam_kare > 0 else 0.0
+
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(zaman_sn * fps))
+            ret, frame = cap.read()
+            cap.release()
+            if ret and frame is not None:
+                return frame, fps, sure_sn, w, h
+    except Exception as e:
+        son_hata = str(e)
+
+    return None, 30.0, 0.0, 640, 360
+
+class _AndroidMp4Yazici:
+    """Android donanım kodlayıcısı (MediaCodec + MediaMuxer) ile doğrudan MP4 yazar."""
+    def __init__(self, cikis_yolu, genislik, yukseklik, fps=30.0):
+        from jnius import autoclass
+        self.MediaCodec = autoclass("android.media.MediaCodec")
+        self.MediaFormat = autoclass("android.media.MediaFormat")
+        self.MediaMuxer = autoclass("android.media.MediaMuxer")
+        self.BufferInfo = autoclass("android.media.MediaCodec$BufferInfo")
+
+        # Donanım kodlayıcılar çift (even) çözünürlük ister
+        self.w = genislik if genislik % 2 == 0 else max(2, genislik - 1)
+        self.h = yukseklik if yukseklik % 2 == 0 else max(2, yukseklik - 1)
+        self.fps = max(1, int(round(fps)))
+        self.kare_indeks = 0
+        self.track_index = -1
+        self.muxer_basladi = False
+
+        mime = "video/avc"
+        fmt = self.MediaFormat.createVideoFormat(mime, self.w, self.h)
+        fmt.setInteger(self.MediaFormat.KEY_COLOR_FORMAT, 21)  # COLOR_FormatYUV420SemiPlanar (NV12)
+        fmt.setInteger(self.MediaFormat.KEY_BIT_RATE, max(1_500_000, self.w * self.h * 4))
+        fmt.setInteger(self.MediaFormat.KEY_FRAME_RATE, self.fps)
+        fmt.setInteger(self.MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+
+        self.codec = self.MediaCodec.createEncoderByType(mime)
+        self.codec.configure(fmt, None, None, self.MediaCodec.CONFIGURE_FLAG_ENCODE)
+        self.codec.start()
+
+        self.muxer = self.MediaMuxer(cikis_yolu, 0)  # MUXER_OUTPUT_MPEG_4 = 0
+        self.buffer_info = self.BufferInfo()
+
+    def _bgr_to_nv12(self, bgr):
+        if bgr.shape[1] != self.w or bgr.shape[0] != self.h:
+            bgr = cv2.resize(bgr, (self.w, self.h))
+        yuv_i420 = cv2.cvtColor(bgr, cv2.COLOR_BGR2YUV_I420).flatten()
+        y_boyut = self.w * self.h
+        uv_boyut = y_boyut // 4
+        y = yuv_i420[:y_boyut]
+        u = yuv_i420[y_boyut:y_boyut + uv_boyut]
+        v = yuv_i420[y_boyut + uv_boyut:y_boyut + 2 * uv_boyut]
+        uv = np.empty(uv_boyut * 2, dtype=np.uint8)
+        uv[0::2] = u
+        uv[1::2] = v
+        return np.concatenate([y, uv]).tobytes()
+
+    def _cikti_bosalt(self, son_kare=False):
+        while True:
+            out_idx = self.codec.dequeueOutputBuffer(self.buffer_info, 10000)
+            if out_idx == -1:  # INFO_TRY_AGAIN_LATER
+                if not son_kare:
+                    break
+            elif out_idx == -2:  # INFO_OUTPUT_FORMAT_CHANGED
+                if not self.muxer_basladi:
+                    self.track_index = self.muxer.addTrack(self.codec.getOutputFormat())
+                    self.muxer.start()
+                    self.muxer_basladi = True
+            elif out_idx >= 0:
+                out_buf = self.codec.getOutputBuffer(out_idx)
+                if (self.buffer_info.flags & 2) != 0:  # BUFFER_FLAG_CODEC_CONFIG
+                    self.buffer_info.size = 0
+                if self.buffer_info.size > 0 and self.muxer_basladi:
+                    out_buf.position(self.buffer_info.offset)
+                    out_buf.limit(self.buffer_info.offset + self.buffer_info.size)
+                    self.muxer.writeSampleData(self.track_index, out_buf, self.buffer_info)
+                self.codec.releaseOutputBuffer(out_idx, False)
+                if (self.buffer_info.flags & 4) != 0:  # BUFFER_FLAG_END_OF_STREAM
+                    break
+
+    def write(self, bgr):
+        nv12_bytes = self._bgr_to_nv12(bgr)
+        in_idx = self.codec.dequeueInputBuffer(10000)
+        if in_idx >= 0:
+            in_buf = self.codec.getInputBuffer(in_idx)
+            in_buf.clear()
+            in_buf.put(nv12_bytes)
+            pts_us = int(self.kare_indeks * 1_000_000 // self.fps)
+            self.codec.queueInputBuffer(in_idx, 0, len(nv12_bytes), pts_us, 0)
+            self.kare_indeks += 1
+        self._cikti_bosalt(son_kare=False)
+
+    def release(self):
+        in_idx = self.codec.dequeueInputBuffer(10000)
+        if in_idx >= 0:
+            pts_us = int(self.kare_indeks * 1_000_000 // self.fps)
+            self.codec.queueInputBuffer(in_idx, 0, 0, pts_us, 4)  # END_OF_STREAM = 4
+        self._cikti_bosalt(son_kare=True)
+        self.codec.stop()
+        self.codec.release()
+        if self.muxer_basladi:
+            self.muxer.stop()
+        self.muxer.release()
+
+
+def _video_yazici_olustur(cikis_yolu, genislik, yukseklik, fps, log_cb=print):
+    """Önce Android donanım kodlayıcısını, yoksa OpenCV codec'lerini dener."""
+    try:
+        yazici = _AndroidMp4Yazici(cikis_yolu, genislik, yukseklik, fps)
+        log_cb("Android donanım MP4 kodlayıcı (MediaCodec) aktif.")
+        return yazici
+    except Exception:
+        pass
+
+    for codec in ("mp4v", "avc1", "H264", "XVID", "MJPG"):
+        try:
+            fourcc = cv2.VideoWriter_fourcc(*codec)
+            out = cv2.VideoWriter(cikis_yolu, fourcc, fps, (genislik, yukseklik))
+            if out.isOpened():
+                log_cb(f"OpenCV kodlayıcı ({codec}) aktif.")
+                return out
+        except Exception:
+            pass
+    return None
+
+
+def video_duzenle_islem(
+    video_yolu, cikis_yolu,
+    baslangic_sn=0.0, bitis_sn=0.0,
+    kirp_ust=0, kirp_alt=0, kirp_sol=0, kirp_sag=0,
+    dondur_secenek="0", ek_video_yolu=None, log_cb=print
+):
+    """Android MediaMetadataRetriever/MediaCodec veya OpenCV ile videoyu keser, kırpar, döndürür ve birleştirir."""
+    if not os.path.exists(video_yolu):
+        log_cb("HATA: Ana video bulunamadı!")
+        return False
+
+    def _kare_isle(frame):
+        h, w = frame.shape[:2]
+        u = max(0, min(h - 2, kirp_ust))
+        a = max(u + 2, h - max(0, kirp_alt))
+        s = max(0, min(w - 2, kirp_sol))
+        sg = max(s + 2, w - max(0, kirp_sag))
+        frame = frame[u:a, s:sg]
+
+        if dondur_secenek == "1":
+            frame = cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
+        elif dondur_secenek == "2":
+            frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+        elif dondur_secenek == "3":
+            frame = cv2.rotate(frame, cv2.ROTATE_180)
+        elif dondur_secenek == "4":
+            frame = cv2.flip(frame, 1)
+        elif dondur_secenek == "5":
+            frame = cv2.flip(frame, 0)
+        return frame
+
+    ornek_bgr, fps, sure_sn, _, _ = video_kare_ve_bilgi_getir(video_yolu, baslangic_sn)
+    if ornek_bgr is None:
+        log_cb("HATA: Videodan görüntü karesi okunamadı!")
+        return False
+
+    ornek_islenmis = _kare_isle(ornek_bgr)
+    hedef_h, hedef_w = ornek_islenmis.shape[:2]
+
+    out = _video_yazici_olustur(cikis_yolu, hedef_w, hedef_h, fps, log_cb)
+    if out is None:
+        log_cb("HATA: Cihazda uygun MP4 video kodlayıcı bulunamadı!")
+        return False
+
+    bitis_hedef = bitis_sn if bitis_sn > baslangic_sn else sure_sn
+    log_cb(f"Video işleniyor ({hedef_w}x{hedef_h} | {baslangic_sn:.1f}-{bitis_hedef:.1f} sn)...")
+
+    android_basarili = False
+    try:
+        from jnius import autoclass
+        MediaMetadataRetriever = autoclass("android.media.MediaMetadataRetriever")
+
+        def _retriever_ile_yaz(kaynak_yol, bas_s, bit_s, donustur_uygula=True):
+            ret_obj = MediaMetadataRetriever()
+            ret_obj.setDataSource(kaynak_yol)
+            s_str = ret_obj.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            max_s = (int(s_str) / 1000.0) if s_str else 0.0
+            son_s = min(max_s, bit_s) if bit_s > 0 else max_s
+
+            adim_us = int(1_000_000 / max(1.0, fps))
+            su_an_us = int(max(0.0, bas_s) * 1_000_000)
+            bitis_us = int(son_s * 1_000_000)
+            sayac = 0
+
+            while su_an_us <= bitis_us:
+                bmp = ret_obj.getFrameAtTime(su_an_us, 3)
+                if bmp is not None:
+                    bgr = _android_bitmap_to_bgr(bmp)
+                    bmp.recycle()
+                    if bgr is not None:
+                        if donustur_uygula:
+                            bgr = _kare_isle(bgr)
+                        if bgr.shape[1] != hedef_w or bgr.shape[0] != hedef_h:
+                            bgr = cv2.resize(bgr, (hedef_w, hedef_h))
+                        out.write(bgr)
+                        sayac += 1
+                        if sayac % 45 == 0:
+                            log_cb(f" — {sayac} kare yazıldı...")
+                su_an_us += adim_us
+            ret_obj.release()
+            return sayac
+
+        yazilan = _retriever_ile_yaz(video_yolu, baslangic_sn, bitis_hedef, donustur_uygula=True)
+        if yazilan > 0:
+            if ek_video_yolu and os.path.exists(ek_video_yolu):
+                log_cb(f"Ek video ekleniyor: {os.path.basename(ek_video_yolu)}...")
+                _retriever_ile_yaz(ek_video_yolu, 0.0, 0.0, donustur_uygula=False)
+            android_basarili = True
+    except ImportError:
+        pass
+    except Exception as e:
+        log_cb(f"Android yazıcı uyarısı: {e}")
+
+    if not android_basarili:
+        cap = cv2.VideoCapture(video_yolu)
+        bas_k = int(baslangic_sn * fps)
+        bit_k = int(bitis_hedef * fps)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, bas_k)
+        idx = bas_k
+        while idx < bit_k:
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                break
+            isl = _kare_isle(frame)
+            if isl.shape[1] != hedef_w or isl.shape[0] != hedef_h:
+                isl = cv2.resize(isl, (hedef_w, hedef_h))
+            out.write(isl)
+            idx += 1
+        cap.release()
+
+        if ek_video_yolu and os.path.exists(ek_video_yolu):
+            cap2 = cv2.VideoCapture(ek_video_yolu)
+            while True:
+                ret2, frame2 = cap2.read()
+                if not ret2 or frame2 is None:
+                    break
+                if frame2.shape[1] != hedef_w or frame2.shape[0] != hedef_h:
+                    frame2 = cv2.resize(frame2, (hedef_w, hedef_h))
+                out.write(frame2)
+            cap2.release()
+
+    out.release()
+    log_cb(f"TAMAMLANDI! Video kaydedildi: {os.path.basename(cikis_yolu)}")
+    return True

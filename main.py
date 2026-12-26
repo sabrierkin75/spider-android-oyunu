@@ -17,7 +17,7 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 
 import motor
-from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup, SeffafBoyamaPopup, AkilliIsaretlemePopup
+from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup, SeffafBoyamaPopup, AkilliIsaretlemePopup, VideoDuzenlePopup
 
 def guvenli_int(deger, varsayilan=0):
     try:
@@ -676,7 +676,7 @@ class MedyaStudyosuApp(App):
             (" • 14. Manuel Kare Hizalayıcı (Sanal Izgara)", self.menu_14_manuel_hizala),
             (" • 15. Şeffaf Resim Kalıntı Silgisi (Manuel)", self.menu_15_seffaf_silgi),
             (" • 16. Şeffaf Alan Boyama & Damlalık", self.menu_16_seffaf_boyama),
-        ]
+            (" • 17. Video Düzenle (Kes/Kırp/Döndür/Ekle)", self.menu_17_video_duzenle),        ]
 
         buton_renkleri = [
             (0.18, 0.28, 0.38, 1),
@@ -1228,6 +1228,13 @@ class MedyaStudyosuApp(App):
         kutu.add_widget(btn_iptal)
         secim_pop.content = kutu
         secim_pop.open()
+
+    def menu_17_video_duzenle(self):
+        DosyaSeciciPopup(
+            secim_modu="dosya",
+            filtre=["*.mp4", "*.avi", "*.mov", "*.mkv", "*.webm"],
+            on_secim=lambda yol: VideoDuzenlePopup(yol, log_cb=self.log).open()
+        ).open()
 
 if __name__ == "__main__":
     MedyaStudyosuApp().run()

@@ -2545,3 +2545,200 @@ class AkilliIsaretlemePopup(Popup):
 
         self.indeks += 1
         self._kare_yukle()
+
+class VideoDuzenlePopup(Popup):
+    """Android ve masaüstü uyumlu görsel önizlemeli video kesme, kırpma, döndürme ve ekleme penceresi."""
+    def __init__(self, video_yolu, log_cb=print, **kwargs):
+        super().__init__(**kwargs)
+        self.title = "Video Düzenleme Stüdyosu"
+        self.size_hint = (0.98, 0.96)
+        self.video_yolu = video_yolu
+        self.log_cb = log_cb
+        self.ek_video_yolu = None
+        self.dondur_kod = "0"
+        self.dondur_secenekleri = [
+            ("0", "Döndürme: Yok"),
+            ("1", "Döndür: 90° Sola"),
+            ("2", "Döndür: 90° Sağa"),
+            ("3", "Döndür: 180°"),
+            ("4", "Yatay Ayna"),
+            ("5", "Dikey Ayna"),
+        ]
+        self.dondur_idx = 0
+
+        import motor
+        ilk_kare, self.fps, self.sure_sn, self.orig_w, self.orig_h = motor.video_kare_ve_bilgi_getir(video_yolu, 0.0)
+        if self.sure_sn <= 0:
+            self.sure_sn = 1.0
+
+        ana = BoxLayout(orientation="vertical", spacing=4, padding=6)
+
+        self.bilgi_lbl = Label(
+            text=f"{os.path.basename(video_yolu)} | {self.orig_w}x{self.orig_h} | {self.sure_sn} sn",
+            size_hint_y=None, height="24dp", font_size="11.5sp", bold=True, color=(0.4, 0.85, 1.0, 1)
+        )
+        ana.add_widget(self.bilgi_lbl)
+
+        # Koyu arka planlı önizleme kutusu (Beyaz ekranı engeller)
+        onizleme_kutu = BoxLayout(size_hint_y=1)
+        with onizleme_kutu.canvas.before:
+            Color(0.08, 0.09, 0.12, 1)
+            self.bg_rect = Rectangle(pos=onizleme_kutu.pos, size=onizleme_kutu.size)
+        onizleme_kutu.bind(
+            pos=lambda inst, val: setattr(self.bg_rect, "pos", val),
+            size=lambda inst, val: setattr(self.bg_rect, "size", val)
+        )
+
+        self.onizleme_img = KivyImage(allow_stretch=True, keep_ratio=True)
+        onizleme_kutu.add_widget(self.onizleme_img)
+        ana.add_widget(onizleme_kutu)
+
+        # Zaman Kaydırıcı
+        zaman_bar = BoxLayout(size_hint_y=None, height="30dp", spacing=4)
+        self.zaman_lbl = Label(text="Önizleme: 0.0 sn", size_hint_x=0.36, font_size="11sp", bold=True)
+        self.zaman_sld = Slider(min=0.0, max=max(0.1, self.sure_sn), value=0.0, step=0.1, size_hint_x=0.64)
+        self.zaman_sld.bind(value=self._onizleme_zaman_degisti)
+        zaman_bar.add_widget(self.zaman_lbl)
+        zaman_bar.add_widget(self.zaman_sld)
+        ana.add_widget(zaman_bar)
+
+        # 1. Kesme (Başlangıç - Bitiş Saniyesi)
+        kes_bar = BoxLayout(size_hint_y=None, height="34dp", spacing=4)
+        kes_bar.add_widget(Label(text="Başla (sn):", size_hint_x=0.22, font_size="11sp"))
+        self.inp_bas = TextInput(text="0.0", multiline=False, input_filter="float", size_hint_x=0.28)
+        kes_bar.add_widget(Label(text="Bitir (sn):", size_hint_x=0.22, font_size="11sp"))
+        self.inp_bit = TextInput(text=str(self.sure_sn), multiline=False, input_filter="float", size_hint_x=0.28)
+        kes_bar.add_widget(self.inp_bas)
+        kes_bar.add_widget(self.inp_bit)
+        ana.add_widget(kes_bar)
+
+        # 2. Kırpma (Üst, Alt, Sol, Sağ px)
+        kirp_bar = BoxLayout(size_hint_y=None, height="34dp", spacing=3)
+        kirp_bar.add_widget(Label(text="Kırp:", size_hint_x=0.14, font_size="11sp", bold=True))
+        self.inp_ust = TextInput(hint_text="Üst", text="0", multiline=False, input_filter="int", size_hint_x=0.21)
+        self.inp_alt = TextInput(hint_text="Alt", text="0", multiline=False, input_filter="int", size_hint_x=0.21)
+        self.inp_sol = TextInput(hint_text="Sol", text="0", multiline=False, input_filter="int", size_hint_x=0.22)
+        self.inp_sag = TextInput(hint_text="Sağ", text="0", multiline=False, input_filter="int", size_hint_x=0.22)
+
+        for ti in (self.inp_ust, self.inp_alt, self.inp_sol, self.inp_sag):
+            ti.bind(text=lambda *a: self._onizleme_guncelle())
+            kirp_bar.add_widget(ti)
+        ana.add_widget(kirp_bar)
+
+        # 3. Döndürme ve Video Ekleme
+        arac_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
+        self.btn_dondur = Button(text="Döndürme: Yok", size_hint_x=0.48, font_size="11.5sp", background_color=(0.35, 0.28, 0.55, 1))
+        self.btn_ekle = Button(text="+ Video Ekle (Birleştir)", size_hint_x=0.52, font_size="11.5sp", background_color=(0.20, 0.48, 0.72, 1))
+
+        self.btn_dondur.bind(on_release=self._dondur_degistir)
+        self.btn_ekle.bind(on_release=self._ek_video_sec)
+
+        arac_bar.add_widget(self.btn_dondur)
+        arac_bar.add_widget(self.btn_ekle)
+        ana.add_widget(arac_bar)
+
+        # 4. Alt Çubuk
+        alt = BoxLayout(size_hint_y=None, height="42dp", spacing=6)
+        btn_iptal = Button(text="İptal", size_hint_x=0.32, background_color=(0.65, 0.22, 0.22, 1))
+        btn_kaydet = Button(text="VİDEOYU KAYDET", size_hint_x=0.68, bold=True, background_color=(0.15, 0.65, 0.32, 1))
+
+        btn_iptal.bind(on_release=lambda *a: self.dismiss())
+        btn_kaydet.bind(on_release=self._kaydet_baslat)
+
+        alt.add_widget(btn_iptal)
+        alt.add_widget(btn_kaydet)
+        ana.add_widget(alt)
+
+        self.content = ana
+        if ilk_kare is not None:
+            self._kareyi_ekrana_bas(ilk_kare)
+        else:
+            self.bilgi_lbl.text = "HATA: Video karesi okunamadı!"
+
+    def _onizleme_zaman_degisti(self, inst, val):
+        self.zaman_lbl.text = f"Önizleme: {val:.1f} sn"
+        self._onizleme_guncelle()
+
+    def _dondur_degistir(self, *a):
+        self.dondur_idx = (self.dondur_idx + 1) % len(self.dondur_secenekleri)
+        self.dondur_kod, yazi = self.dondur_secenekleri[self.dondur_idx]
+        self.btn_dondur.text = yazi
+        self._onizleme_guncelle()
+
+    def _ek_video_sec(self, *a):
+        DosyaSeciciPopup(
+            secim_modu="dosya",
+            filtre=["*.mp4", "*.avi", "*.mov", "*.mkv", "*.webm"],
+            on_secim=self._ek_video_secildi
+        ).open()
+
+    def _ek_video_secildi(self, yol):
+        self.ek_video_yolu = yol
+        self.btn_ekle.text = f"+ {os.path.basename(yol)}"
+        self.btn_ekle.background_color = (0.18, 0.62, 0.42, 1)
+
+    def _onizleme_guncelle(self):
+        import motor
+        frame, _, _, _, _ = motor.video_kare_ve_bilgi_getir(self.video_yolu, self.zaman_sld.value)
+        if frame is not None:
+            self._kareyi_ekrana_bas(frame)
+
+    def _kareyi_ekrana_bas(self, frame):
+        import motor
+        h, w = frame.shape[:2]
+        try:
+            u = max(0, min(h - 2, int(self.inp_ust.text or 0)))
+            a = max(u + 2, h - max(0, int(self.inp_alt.text or 0)))
+            s = max(0, min(w - 2, int(self.inp_sol.text or 0)))
+            sg = max(s + 2, w - max(0, int(self.inp_sag.text or 0)))
+            frame = frame[u:a, s:sg]
+        except ValueError:
+            pass
+
+        if self.dondur_kod == "1":
+            frame = motor.cv2.rotate(frame, motor.cv2.ROTATE_90_COUNTERCLOCKWISE)
+        elif self.dondur_kod == "2":
+            frame = motor.cv2.rotate(frame, motor.cv2.ROTATE_90_CLOCKWISE)
+        elif self.dondur_kod == "3":
+            frame = motor.cv2.rotate(frame, motor.cv2.ROTATE_180)
+        elif self.dondur_kod == "4":
+            frame = motor.cv2.flip(frame, 1)
+        elif self.dondur_kod == "5":
+            frame = motor.cv2.flip(frame, 0)
+
+        rgb = motor.cv2.cvtColor(frame, motor.cv2.COLOR_BGR2RGB)
+        rgb = motor.cv2.flip(rgb, 0)
+        ih, iw = rgb.shape[:2]
+        tex = Texture.create(size=(iw, ih), colorfmt="rgb")
+        tex.blit_buffer(rgb.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
+        self.onizleme_img.texture = tex
+
+    def _kaydet_baslat(self, *a):
+        import threading
+        import motor
+        try:
+            bas = float(self.inp_bas.text or 0.0)
+            bit = float(self.inp_bit.text or self.sure_sn)
+            u = int(self.inp_ust.text or 0)
+            alt = int(self.inp_alt.text or 0)
+            sol = int(self.inp_sol.text or 0)
+            sag = int(self.inp_sag.text or 0)
+        except ValueError:
+            self.bilgi_lbl.text = "HATA: Geçersiz sayısal değer!"
+            return
+
+        ad, _ = os.path.splitext(os.path.basename(self.video_yolu))
+        cikis_yolu = os.path.join(os.path.dirname(self.video_yolu), f"{ad}_duzenlenmis.mp4")
+        self.dismiss()
+
+        def _islem():
+            motor.video_duzenle_islem(
+                self.video_yolu, cikis_yolu,
+                baslangic_sn=bas, bitis_sn=bit,
+                kirp_ust=u, kirp_alt=alt, kirp_sol=sol, kirp_sag=sag,
+                dondur_secenek=self.dondur_kod,
+                ek_video_yolu=self.ek_video_yolu,
+                log_cb=self.log_cb
+            )
+
+        threading.Thread(target=_islem, daemon=True).start()
