@@ -816,6 +816,17 @@ class BoyamaTuvali(Widget):
             self.durum_cb(f"Yapıştırılan parça {yon_adi} aynalandı!")
         return True
 
+    def yapistir_kaydir(self, dx, dy):
+        """Yüzen yapıştırma parçasını belirtilen piksel miktarı kadar hassas kaydırır."""
+        if not self.yapistir_aktif:
+            return False
+        self.yapistir_pos[0] += dx
+        self.yapistir_pos[1] += dy
+        self._ciz()
+        if self.durum_cb:
+            self.durum_cb(f"Parça Konumu: X={int(round(self.yapistir_pos[0]))}, Y={int(round(self.yapistir_pos[1]))}")
+        return True
+
     def _yapistir_tutamac_ekran_pos(self):
         """Döndürme/ölçekleme tutamacının (sağ üst köşe) ekran koordinatını hesaplar."""
         oran, _, _, _, _ = self._tuval_olcegi()
@@ -1152,6 +1163,15 @@ class SeffafCizimApp(App):
         self.btn_kopya = Button(text="Kopyala", font_size="10sp", background_color=(0.30, 0.50, 0.70, 1))
         self.btn_yapistir = Button(text="Yapıştır", font_size="10sp", bold=True, background_color=(0.25, 0.65, 0.35, 1))
         self.btn_parca_ayna = Button(text="Parça Ayna", font_size="10sp", background_color=(0.35, 0.45, 0.65, 1))
+        self.btn_yp_sol = Button(text="<1px", font_size="9.5sp", bold=True, background_color=(0.24, 0.34, 0.46, 1))
+        self.btn_yp_sag = Button(text="1px>", font_size="9.5sp", bold=True, background_color=(0.24, 0.34, 0.46, 1))
+        self.btn_yp_yukari = Button(text="^1px", font_size="9.5sp", bold=True, background_color=(0.24, 0.34, 0.46, 1))
+        self.btn_yp_asagi = Button(text="v1px", font_size="9.5sp", bold=True, background_color=(0.24, 0.34, 0.46, 1))
+
+        self.btn_yp_sol.bind(on_release=lambda *a: self.tuval.yapistir_kaydir(-1, 0))
+        self.btn_yp_sag.bind(on_release=lambda *a: self.tuval.yapistir_kaydir(1, 0))
+        self.btn_yp_yukari.bind(on_release=lambda *a: self.tuval.yapistir_kaydir(0, -1))
+        self.btn_yp_asagi.bind(on_release=lambda *a: self.tuval.yapistir_kaydir(0, 1))
 
         self.btn_ayna.bind(on_release=self._ayna_degistir)
         self.btn_dolu.bind(on_release=self._dolu_degistir)
@@ -1159,7 +1179,7 @@ class SeffafCizimApp(App):
         self.btn_cg_ok.bind(on_release=lambda *a: self.tuval.cokgen_tamamla())
         self.btn_kes.bind(on_release=lambda *a: self.tuval.secim_kopyala(kes=True))
         self.btn_kopya.bind(on_release=lambda *a: self.tuval.secim_kopyala(kes=False))
-        self.btn_yapistir.bind(on_release=lambda *a: self.tuval.yapistir_modu_ac())
+        self.btn_yapistir.bind(on_release=self._yapistir_tetikle)
         self.btn_parca_ayna.bind(on_release=self._ayna_degistir)
 
         self.firca_lbl = Label(text="Boyut: 12", font_size="10sp", bold=True)
@@ -1180,14 +1200,17 @@ class SeffafCizimApp(App):
         self.cerceve.bind(pos=self.tuval.setter("pos"), size=self.tuval.setter("size"))
         self.cerceve.add_widget(self.tuval)
         # === SABİT ALT ÇUBUK BİLEŞENLERİ (Her modda görünür) ===
+        self._onceki_arac_modu = "firca"
         self.btn_zoom_eksi = Button(text="Zoom -", font_size="10.5sp", bold=True, background_color=(0.24, 0.30, 0.38, 1))
         self.btn_zoom_sifirla = Button(text="1.0x", font_size="10.5sp", bold=True, background_color=(0.28, 0.35, 0.45, 1))
         self.btn_zoom_arti = Button(text="Zoom +", font_size="10.5sp", bold=True, background_color=(0.24, 0.30, 0.38, 1))
+        self.btn_alt_kaydir = Button(text="Kaydır", font_size="10.5sp", bold=True, background_color=(0.30, 0.36, 0.46, 1))
         self.btn_alt_kaydet = Button(text="KAYDET", font_size="10.5sp", bold=True, background_color=(0.15, 0.65, 0.30, 1))
 
         self.btn_zoom_eksi.bind(on_release=lambda *a: self._zoom_adim(-0.25))
         self.btn_zoom_sifirla.bind(on_release=lambda *a: self._zoom_sifirla())
         self.btn_zoom_arti.bind(on_release=lambda *a: self._zoom_adim(0.25))
+        self.btn_alt_kaydir.bind(on_release=self._kaydir_toggle)
         self.btn_alt_kaydet.bind(on_release=self._kaydet)
 
     def _acilir_menu_goster(self, baslik, ogeler):
@@ -1258,11 +1281,17 @@ class SeffafCizimApp(App):
             ogeler.append((self.btn_dolu, 0.20))
             ogeler.append((self.firca_lbl, 0.22))
             ogeler.append((self.firca_sld, 0.30))
-        elif mod == "sec" or self.tuval.yapistir_aktif:
-            ogeler.append((self.btn_kes, 0.22))
-            ogeler.append((self.btn_kopya, 0.24))
-            ogeler.append((self.btn_yapistir, 0.28))
-            ogeler.append((self.btn_parca_ayna, 0.26))
+        elif self.tuval.yapistir_aktif:
+            ogeler.append((self.btn_yp_sol, 0.13))
+            ogeler.append((self.btn_yp_sag, 0.13))
+            ogeler.append((self.btn_yp_yukari, 0.13))
+            ogeler.append((self.btn_yp_asagi, 0.13))
+            ogeler.append((self.btn_parca_ayna, 0.22))
+            ogeler.append((self.btn_yapistir, 0.26))
+        elif mod == "sec":
+            ogeler.append((self.btn_kes, 0.32))
+            ogeler.append((self.btn_kopya, 0.34))
+            ogeler.append((self.btn_yapistir, 0.34))
         elif mod in ("kaydir", "damlalik", "yazi"):
             ogeler.append((self.zoom_lbl, 0.30))
             ogeler.append((self.zoom_sld, 0.45))
@@ -1297,7 +1326,8 @@ class SeffafCizimApp(App):
             self.ust_lbl, self.btn_menu_dosya, self.btn_menu_cizim,
             self.btn_menu_sekil, self.btn_menu_duzen,
             self.renk_onizleme, self.btn_geri, self.baglamsal_bar, self.cerceve,
-            self.btn_zoom_eksi, self.btn_zoom_sifirla, self.btn_zoom_arti, self.btn_alt_kaydet
+            self.btn_zoom_eksi, self.btn_zoom_sifirla, self.btn_zoom_arti,
+            self.btn_alt_kaydir, self.btn_alt_kaydet
         ):
             if w.parent:
                 w.parent.remove_widget(w)
@@ -1314,7 +1344,8 @@ class SeffafCizimApp(App):
             for b in (
                 self.btn_menu_dosya, self.btn_menu_cizim,
                 self.btn_menu_sekil, self.btn_menu_duzen,
-                self.renk_onizleme, self.btn_geri, self.btn_alt_kaydet
+                self.renk_onizleme, self.btn_geri,
+                self.btn_alt_kaydir, self.btn_alt_kaydet
             ):
                 b.font_size = "10sp"
                 sol_panel.add_widget(b)
@@ -1364,15 +1395,17 @@ class SeffafCizimApp(App):
             # 4. Orta Tuval Alanı
             self.kok_kutu.add_widget(self.cerceve)
 
-            # 5. Sabit Alt Kontrol Çubuğu (Zoom -, 1.0x Ortala, Zoom +, Kaydet)
-            alt_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
-            self.btn_zoom_eksi.size_hint_x = 0.22
-            self.btn_zoom_sifirla.size_hint_x = 0.22
-            self.btn_zoom_arti.size_hint_x = 0.22
-            self.btn_alt_kaydet.size_hint_x = 0.34
+            # 5. Sabit Alt Kontrol Çubuğu (Zoom -, 1.0x, Zoom +, Kaydır, Kaydet)
+            alt_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=3)
+            self.btn_zoom_eksi.size_hint_x = 0.17
+            self.btn_zoom_sifirla.size_hint_x = 0.16
+            self.btn_zoom_arti.size_hint_x = 0.17
+            self.btn_alt_kaydir.size_hint_x = 0.22
+            self.btn_alt_kaydet.size_hint_x = 0.28
             alt_bar.add_widget(self.btn_zoom_eksi)
             alt_bar.add_widget(self.btn_zoom_sifirla)
             alt_bar.add_widget(self.btn_zoom_arti)
+            alt_bar.add_widget(self.btn_alt_kaydir)
             alt_bar.add_widget(self.btn_alt_kaydet)
             self.kok_kutu.add_widget(alt_bar)
 
@@ -1613,6 +1646,10 @@ class SeffafCizimApp(App):
         self.renk_onizleme.color = (0, 0, 0, 1) if parlak else (1, 1, 1, 1)
         self.renk_onizleme.text = f"Palet %{int(a / 2.55)}"
 
+    def _yapistir_tetikle(self, *args):
+        self.tuval.yapistir_modu_ac()
+        self._baglamsal_secenekleri_guncelle()
+
     def _mod_sec(self, yeni_mod):
         if self.tuval.yapistir_aktif:
             self.tuval.yapistirmayi_sabitle()
@@ -1650,7 +1687,21 @@ class SeffafCizimApp(App):
             elif grup == "duzen":
                 self.btn_menu_duzen.text = yazi
 
+        if yeni_mod == "kaydir":
+            self.btn_alt_kaydir.background_color = (0.85, 0.48, 0.12, 1)
+            self.btn_alt_kaydir.text = "Kaydır: Açık"
+        else:
+            self._onceki_arac_modu = yeni_mod
+            self.btn_alt_kaydir.background_color = (0.30, 0.36, 0.46, 1)
+            self.btn_alt_kaydir.text = "Kaydır"
+
         self._baglamsal_secenekleri_guncelle()
+
+    def _kaydir_toggle(self, *args):
+        if self.tuval.mod == "kaydir":
+            self._mod_sec(self._onceki_arac_modu or "firca")
+        else:
+            self._mod_sec("kaydir")
 
     def _firca_degistir(self, inst, val):
         cap = int(val)
