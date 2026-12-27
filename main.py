@@ -1218,15 +1218,42 @@ class SeffafCizimApp(App):
         self.btn_alt_kaydir.bind(on_release=self._kaydir_toggle)
         self.btn_alt_kaydet.bind(on_release=self._kaydet)
 
-    def _acilir_menu_goster(self, baslik, ogeler):
-        pop = Popup(title=baslik, size_hint=(0.76, min(0.75, 0.14 + len(ogeler) * 0.095)))
-        kutu = BoxLayout(orientation="vertical", padding=8, spacing=5)
-        for yazi, fn, renk in ogeler:
-            btn = Button(text=yazi, font_size="12sp", bold=True, background_color=renk)
+    def _acilir_menu_goster(self, baslik, ogeler, sola_dayali=False):
+        yukseklik = min(0.75, 0.13 + len(ogeler) * 0.085)
+        if sola_dayali:
+            pop = Popup(
+                title=baslik,
+                size_hint=(0.48, yukseklik),
+                pos_hint={"x": 0.01, "top": 0.91},
+                auto_dismiss=True,
+                background_color=(0.14, 0.16, 0.22, 0.82),
+                overlay_color=(0, 0, 0, 0.10),
+                title_size="11sp"
+            )
+            btn_font = "11sp"
+        else:
+            pop = Popup(
+                title=baslik,
+                size_hint=(0.76, yukseklik),
+                auto_dismiss=True
+            )
+            btn_font = "12sp"
 
-            def _tikla(inst, f=fn):
-                pop.dismiss()
+        kutu = BoxLayout(orientation="vertical", padding=6, spacing=4)
+        for oge in ogeler:
+            yazi, fn, renk = oge[0], oge[1], oge[2]
+            kapat = oge[3] if len(oge) > 3 else True
+
+            # Sola dayalı menüde butonları da hafif yarı saydam yap
+            buton_renk = (renk[0], renk[1], renk[2], 0.88) if sola_dayali else renk
+            btn = Button(text=yazi, font_size=btn_font, bold=True, background_color=buton_renk)
+
+            def _tikla(inst, f=fn, k=kapat):
+                if k:
+                    pop.dismiss()
                 f()
+                if not k:
+                    pop.title = self.ust_lbl.text
 
             btn.bind(on_release=_tikla)
             kutu.add_widget(btn)
@@ -1234,14 +1261,15 @@ class SeffafCizimApp(App):
         pop.open()
 
     def _menu_dosya_ac(self, *args):
-        self._acilir_menu_goster("Dosya İşlemleri", [
-            ("+ Yeni Boş Tuval", self._yeni_tuval_popup, (0.18, 0.55, 0.75, 1)),
-            ("Klasör Aç", self._klasor_sec_ac, (0.25, 0.45, 0.70, 1)),
-            ("< Önceki Resim", lambda: self._gezin(-1), (0.35, 0.35, 0.45, 1)),
-            ("Sonraki Resim >", lambda: self._gezin(1), (0.35, 0.35, 0.45, 1)),
-            ("KAYDET (Üzerine)", self._kaydet, (0.15, 0.65, 0.30, 1)),
-            ("Farklı Kaydet (PNG)", self._farkli_kaydet_popup, (0.20, 0.50, 0.65, 1)),
-        ])
+        baslik = self.ust_lbl.text if self.dosyalar else "Dosya"
+        self._acilir_menu_goster(baslik, [
+            ("+ Yeni Tuval", self._yeni_tuval_popup, (0.18, 0.55, 0.75, 1), True),
+            ("Klasör Aç", self._klasor_sec_ac, (0.25, 0.45, 0.70, 1), True),
+            ("< Önceki", lambda: self._gezin(-1), (0.35, 0.35, 0.45, 1), False),
+            ("Sonraki >", lambda: self._gezin(1), (0.35, 0.35, 0.45, 1), False),
+            ("KAYDET", self._kaydet, (0.15, 0.65, 0.30, 1), True),
+            ("Farklı Kaydet", self._farkli_kaydet_popup, (0.20, 0.50, 0.65, 1), True),
+        ], sola_dayali=True)
 
     def _menu_cizim_ac(self, *args):
         self._acilir_menu_goster("Çizim Araçları", [
