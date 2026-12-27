@@ -329,6 +329,10 @@
             "1.png",
             "bg1_h.png",
             "bg1_v.png",
+            "bg2_h.png",
+            "bg2_v.png",
+            "bg3_h.png",
+            "bg3_v.png",
             "bg_h.png",
             "bg_v.png"
         ],
@@ -428,7 +432,9 @@
             "8.png",
             "9.png",
             "bg_h.png",
-            "bg_v.png"
+            "bg1_h.png",
+            "bg_v.png",
+            "bg1_v.png"
         ],
         "KKUS": [
             "0.png",
@@ -475,7 +481,9 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png"
+            "9.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "KOPEK": [
             "0.png",
@@ -489,6 +497,10 @@
             "bg2_v.png",
             "bg3_h.png",
             "bg3_v.png",
+            "bg4_h.png",
+            "bg4_v.png",
+            "bg5_h.png",
+            "bg5_v.png",
             "bg6_h.png",
             "bg6_v.png",
             "bg_h.png",
@@ -547,6 +559,8 @@
             "5.png",
             "6.png",
             "bg_h.png",
+            "bg_h.png",
+            "bg_v.png",
             "bg_v.png"
         ],
         "PANDA": [
@@ -718,6 +732,8 @@
             "bg1_v.png",
             "bg2_h.png",
             "bg2_v.png",
+            "bg3_h.png",
+            "bg3_v.png",
             "bg4_h.png",
             "bg4_v.png",
             "bg5_h.png",
@@ -786,7 +802,9 @@
         "IHA": [
             "0.png"
         ],
-        "JET": [],
+        "JET": [
+            "0.png"
+        ],
         "JET2": [
             "0.png"
         ],
@@ -1451,6 +1469,7 @@
     },
     "uzay": {
         "ORTAK_BG": [
+            "0.png",
             "bg1_h.png",
             "bg1_v.png",
             "bg2_h.png",
@@ -2102,14 +2121,6 @@
             "bg1_v.png",
             "bg2_h.png",
             "bg2_v.png",
-            "bg3_h.png",
-            "bg3_v.png",
-            "bg4_h.png",
-            "bg4_v.png",
-            "bg5_h.png",
-            "bg5_v.png",
-            "bg6_h.png",
-            "bg6_v.png",
             "bg_h.png",
             "bg_v.png"
         ],
@@ -2118,6 +2129,16 @@
             "1.png",
             "bg1_h.png",
             "bg1_v.png",
+            "bg2_h.png",
+            "bg2_v.png",
+            "bg3_h.png",
+            "bg3_v.png",
+            "bg4_h.png",
+            "bg4_v.png",
+            "bg5_h.png",
+            "bg5_v.png",
+            "bg6_h.png",
+            "bg6_v.png",
             "bg_h.png",
             "bg_v.png"
         ],
