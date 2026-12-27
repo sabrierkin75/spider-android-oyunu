@@ -559,9 +559,9 @@
             "5.png",
             "6.png",
             "bg_h.png",
-            "bg_h.png",
+            "bg1_h.png",
             "bg_v.png",
-            "bg_v.png"
+            "bg1_v.png"
         ],
         "PANDA": [
             "0.png",
@@ -1469,7 +1469,6 @@
     },
     "uzay": {
         "ORTAK_BG": [
-            "0.png",
             "bg1_h.png",
             "bg1_v.png",
             "bg2_h.png",
