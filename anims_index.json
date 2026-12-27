@@ -153,7 +153,9 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png"
+            "9.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "DEVE": [
             "0.png",
@@ -325,7 +327,10 @@
         "KAPLAN": [
             "0.png",
             "1.png",
-            "bg_h.png"
+            "bg1_h.png",
+            "bg1_v.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "KAPLAN2": [
             "0.png",
@@ -421,7 +426,9 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png"
+            "9.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "KKUS": [
             "0.png",
@@ -538,7 +545,9 @@
             "3.png",
             "4.png",
             "5.png",
-            "6.png"
+            "6.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "PANDA": [
             "0.png",
@@ -575,7 +584,9 @@
             "4.png",
             "5.png",
             "6.png",
-            "7.png"
+            "7.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "RRUNNER2": [
             "0.png",
@@ -592,7 +603,9 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png"
+            "9.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "TAVUK": [
             "0.png",
@@ -1446,6 +1459,12 @@
             "bg3_v.png",
             "bg4_h.png",
             "bg4_v.png",
+            "bg5_h.png",
+            "bg5_v.png",
+            "bg6_h.png",
+            "bg6_v.png",
+            "bg7_h.png",
+            "bg7_v.png",
             "bg_h.png",
             "bg_v.png"
         ],
@@ -1510,19 +1529,6 @@
             "9.png"
         ],
         "FUZE": [
-            "0.png",
-            "1.png",
-            "10.png",
-            "2.png",
-            "3.png",
-            "4.png",
-            "5.png",
-            "6.png",
-            "7.png",
-            "8.png",
-            "9.png"
-        ],
-        "FUZE_hizali": [
             "0.png",
             "1.png",
             "10.png",
@@ -2093,13 +2099,25 @@
             "8.png",
             "9.png",
             "bg1_h.png",
-            "bg1_v.png"
+            "bg1_v.png",
+            "bg2_h.png",
+            "bg2_v.png",
+            "bg3_h.png",
+            "bg3_v.png",
+            "bg4_h.png",
+            "bg4_v.png",
+            "bg5_h.png",
+            "bg5_v.png",
+            "bg6_h.png",
+            "bg6_v.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "KELEBEK": [
             "0.png",
             "1.png",
-            "bg6_h.png",
-            "bg6_v.png",
+            "bg1_h.png",
+            "bg1_v.png",
             "bg_h.png",
             "bg_v.png"
         ],
@@ -2146,7 +2164,9 @@
             "5.png",
             "6.png",
             "7.png",
-            "8.png"
+            "8.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "MAVIKELEBEK": [
             "0.png",
@@ -2158,10 +2178,13 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png"
+            "9.png",
+            "bg1_h.png",
+            "bg1_v.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "ORUMCEK": [
-            ".trashed-1800821857-bg4_v.png",
             "0.png",
             "1.png",
             "10.png",
@@ -2184,13 +2207,25 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png"
+            "9.png",
+            "bg1_h.png",
+            "bg1_v.png",
+            "bg2_h.png",
+            "bg2_v.png",
+            "bg3_h.png",
+            "bg3_v.png",
+            "bg4_h.png",
+            "bg4_v.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "ORUMCEK2": [
             "0.png",
             "1.png",
             "2.png",
-            "3.png"
+            "3.png",
+            "bg_h.png",
+            "bg_v.png"
         ],
         "ORUMCEK3": [
             "0.png",
@@ -2213,7 +2248,11 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png"
+            "9.png",
+            "bg1_h.png",
+            "bg1_v.png",
+            "bg_h.png",
+            "bg_v.png"
         ]
     }
 }
