@@ -113,6 +113,48 @@
             "bg_h.png",
             "bg_v.png"
         ],
+        "COYOTE": [
+            "0.png",
+            "1.png",
+            "10.png",
+            "11.png",
+            "12.png",
+            "13.png",
+            "14.png",
+            "15.png",
+            "16.png",
+            "17.png",
+            "18.png",
+            "19.png",
+            "2.png",
+            "20.png",
+            "21.png",
+            "22.png",
+            "23.png",
+            "24.png",
+            "25.png",
+            "26.png",
+            "27.png",
+            "28.png",
+            "29.png",
+            "3.png",
+            "30.png",
+            "31.png",
+            "32.png",
+            "33.png",
+            "34.png",
+            "35.png",
+            "36.png",
+            "37.png",
+            "38.png",
+            "39.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png",
+            "8.png",
+            "9.png"
+        ],
         "DEVE": [
             "0.png",
             "1.png",
@@ -283,14 +325,7 @@
         "KAPLAN": [
             "0.png",
             "1.png",
-            "bg1_h.png",
-            "bg1_v.png",
-            "bg2_h.png",
-            "bg2_v.png",
-            "bg3_h.png",
-            "bg3_v.png",
-            "bg_h.png",
-            "bg_v.png"
+            "bg_h.png"
         ],
         "KAPLAN2": [
             "0.png",
@@ -386,9 +421,7 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png",
-            "bg_h.png",
-            "bg_v.png"
+            "9.png"
         ],
         "KKUS": [
             "0.png",
@@ -435,9 +468,7 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png",
-            "bg_h.png",
-            "bg_v.png"
+            "9.png"
         ],
         "KOPEK": [
             "0.png",
@@ -451,10 +482,6 @@
             "bg2_v.png",
             "bg3_h.png",
             "bg3_v.png",
-            "bg4_h.png",
-            "bg4_v.png",
-            "bg5_h.png",
-            "bg5_v.png",
             "bg6_h.png",
             "bg6_v.png",
             "bg_h.png",
@@ -511,9 +538,7 @@
             "3.png",
             "4.png",
             "5.png",
-            "6.png",
-            "bg_h.png",
-            "bg_v.png"
+            "6.png"
         ],
         "PANDA": [
             "0.png",
@@ -541,6 +566,33 @@
             "9.png",
             "bg_h.png",
             "bg_v.png"
+        ],
+        "RRUNNER": [
+            "0.png",
+            "1.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png"
+        ],
+        "RRUNNER2": [
+            "0.png",
+            "1.png",
+            "10.png",
+            "11.png",
+            "12.png",
+            "13.png",
+            "14.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png",
+            "8.png",
+            "9.png"
         ],
         "TAVUK": [
             "0.png",
@@ -653,8 +705,6 @@
             "bg1_v.png",
             "bg2_h.png",
             "bg2_v.png",
-            "bg3_h.png",
-            "bg3_v.png",
             "bg4_h.png",
             "bg4_v.png",
             "bg5_h.png",
@@ -723,9 +773,7 @@
         "IHA": [
             "0.png"
         ],
-        "JET": [
-            "0.png"
-        ],
+        "JET": [],
         "JET2": [
             "0.png"
         ],
@@ -1398,12 +1446,6 @@
             "bg3_v.png",
             "bg4_h.png",
             "bg4_v.png",
-            "bg5_h.png",
-            "bg5_v.png",
-            "bg6_h.png",
-            "bg6_v.png",
-            "bg7_h.png",
-            "bg7_v.png",
             "bg_h.png",
             "bg_v.png"
         ],
@@ -1468,6 +1510,19 @@
             "9.png"
         ],
         "FUZE": [
+            "0.png",
+            "1.png",
+            "10.png",
+            "2.png",
+            "3.png",
+            "4.png",
+            "5.png",
+            "6.png",
+            "7.png",
+            "8.png",
+            "9.png"
+        ],
+        "FUZE_hizali": [
             "0.png",
             "1.png",
             "10.png",
@@ -2038,25 +2093,11 @@
             "8.png",
             "9.png",
             "bg1_h.png",
-            "bg1_v.png",
-            "bg2_h.png",
-            "bg2_v.png",
-            "bg_h.png",
-            "bg_v.png"
+            "bg1_v.png"
         ],
         "KELEBEK": [
             "0.png",
             "1.png",
-            "bg1_h.png",
-            "bg1_v.png",
-            "bg2_h.png",
-            "bg2_v.png",
-            "bg3_h.png",
-            "bg3_v.png",
-            "bg4_h.png",
-            "bg4_v.png",
-            "bg5_h.png",
-            "bg5_v.png",
             "bg6_h.png",
             "bg6_v.png",
             "bg_h.png",
@@ -2105,9 +2146,7 @@
             "5.png",
             "6.png",
             "7.png",
-            "8.png",
-            "bg_h.png",
-            "bg_v.png"
+            "8.png"
         ],
         "MAVIKELEBEK": [
             "0.png",
@@ -2119,13 +2158,10 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png",
-            "bg1_h.png",
-            "bg1_v.png",
-            "bg_h.png",
-            "bg_v.png"
+            "9.png"
         ],
         "ORUMCEK": [
+            ".trashed-1800821857-bg4_v.png",
             "0.png",
             "1.png",
             "10.png",
@@ -2148,25 +2184,13 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png",
-            "bg1_h.png",
-            "bg1_v.png",
-            "bg2_h.png",
-            "bg2_v.png",
-            "bg3_h.png",
-            "bg3_v.png",
-            "bg4_h.png",
-            "bg4_v.png",
-            "bg_h.png",
-            "bg_v.png"
+            "9.png"
         ],
         "ORUMCEK2": [
             "0.png",
             "1.png",
             "2.png",
-            "3.png",
-            "bg_h.png",
-            "bg_v.png"
+            "3.png"
         ],
         "ORUMCEK3": [
             "0.png",
@@ -2189,11 +2213,7 @@
             "6.png",
             "7.png",
             "8.png",
-            "9.png",
-            "bg1_h.png",
-            "bg1_v.png",
-            "bg_h.png",
-            "bg_v.png"
+            "9.png"
         ]
     }
 }
