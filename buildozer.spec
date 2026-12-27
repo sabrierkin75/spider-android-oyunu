@@ -1,18 +1,18 @@
 [app]
-title = Çiz Boya
-package.name = cizboya
+title = Tercüman
+package.name = tercuman
 package.domain = org.sabrierkin
 
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,ttf
 # Proje dizininde setup.py algılanması için şu satırın önündeki '#' işaretini kaldırın veya ekleyin:
 android.ignore_setup_py = True
-icon.filename = %(source.dir)s/cizboya.png
-version = 1.0.50
+icon.filename = %(source.dir)s/tercuman.png
+version = 1.0.0
 # Gerekli paketleri ekleyin
 requirements = python3,kivy==2.3.0,pillow,pyjnius,android
 
-orientation = portrait,landscape
+orientation = portrait
 osx.python_version = 3
 osx.kivy_version = 2.3.0
 fullscreen = 0
