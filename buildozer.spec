@@ -16,12 +16,11 @@ orientation = portrait
 osx.python_version = 3
 osx.kivy_version = 2.3.0
 fullscreen = 0
-android.archs = arm64-v8a,armeabi-v7a
+android.archs = arm64-v8a
 android.allow_backup = True
 android.api = 33
 android.minapi = 24
 # Sanal makinedeki NDK 27 sürümünün kararlı çalışması için API hedefini yükseltin
-android.ndk = 25b
 android.ndk_api = 21
 # Gradle'ın modern AndroidX kütüphanelerini yükleyebilmesi için bu değeri kesinlikle 1 yapın
 android.enable_androidx = 1
