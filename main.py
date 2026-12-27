@@ -358,10 +358,11 @@ class RenkSeciciPopup(Popup):
 
 class BoyamaTuvali(Widget):
     """Şeffaf PNG üzerinde çizim, simetri (ayna), metin ekleme ve kes/kopyala/yapıştır tuvali."""
-    def __init__(self, renk_degisti_cb=None, durum_cb=None, **kwargs):
+    def __init__(self, renk_degisti_cb=None, durum_cb=None, sabitle_cb=None, **kwargs):
         super().__init__(**kwargs)
         self.renk_degisti_cb = renk_degisti_cb
         self.durum_cb = durum_cb
+        self.sabitle_cb = sabitle_cb
         self.pil_img = None
         self.gecmis = []
         self.tex = None
@@ -778,10 +779,11 @@ class BoyamaTuvali(Widget):
         yeni_w = max(2, int(round(pw * self.yapistir_olcek)))
         yeni_h = max(2, int(round(ph * self.yapistir_olcek)))
 
-        parca = self.pano_img.resize((yeni_w, yeni_h), PILImage.Resampling.BICUBIC)
+        bicubic = getattr(PILImage, "Resampling", PILImage).BICUBIC
+
+        parca = self.pano_img.resize((yeni_w, yeni_h), bicubic)
         if abs(self.yapistir_aci) > 0.1:
-            # Kivy saat yönünün tersine (+) döndürdüğü için PIL ile tam uyumludur
-            parca = parca.rotate(self.yapistir_aci, resample=PILImage.Resampling.BICUBIC, expand=True)
+            parca = parca.rotate(self.yapistir_aci, resample=bicubic, expand=True)
 
         rw, rh = parca.size
         hx = int(round(self.yapistir_pos[0] - rw / 2.0))
@@ -796,6 +798,8 @@ class BoyamaTuvali(Widget):
         self._doku_guncelle()
         if self.durum_cb:
             self.durum_cb("Parça tuvale sabitlendi!")
+        if self.sabitle_cb:
+            self.sabitle_cb()
 
     def yapistir_aynala(self, yatay=True):
         if not self.yapistir_aktif or self.pano_img is None:
@@ -1195,7 +1199,8 @@ class SeffafCizimApp(App):
         self.cerceve = StencilView()
         self.tuval = BoyamaTuvali(
             renk_degisti_cb=self._renk_guncelle,
-            durum_cb=lambda m: setattr(self.ust_lbl, "text", m)
+            durum_cb=lambda m: setattr(self.ust_lbl, "text", m),
+            sabitle_cb=self._baglamsal_secenekleri_guncelle
         )
         self.cerceve.bind(pos=self.tuval.setter("pos"), size=self.tuval.setter("size"))
         self.cerceve.add_widget(self.tuval)
