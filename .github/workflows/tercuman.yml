@@ -1,4 +1,4 @@
-name: Kivy Tercuman Paketleyici
+name: Kivy Tercüman Paketleyici
 
 on:
   workflow_dispatch:
