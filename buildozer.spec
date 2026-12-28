@@ -5,12 +5,12 @@ title = Tercüman
 package.name = tercuman
 package.domain = org.sabrierkin
 
-# Kaynak Dosya Ayarları (tercuman.py dosyasını main.py olarak adlandırın)
+# Kaynak Dosya Ayarları
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json,po,xml
 version = 1.0.0
 
-# Gerekli Python Kütüphaneleri (deep_translator ve alt bağımlılıkları dahil)
+# Gerekli Python Kütüphaneleri
 requirements = python3,kivy,certifi
 
 # Ekran Yönü ve Görünüm
