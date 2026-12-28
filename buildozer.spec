@@ -11,7 +11,7 @@ source.include_exts = py,png,jpg,kv,atlas,json,po,xml
 version = 1.0.0
 
 # Gerekli Python Kütüphaneleri (deep_translator ve alt bağımlılıkları dahil)
-requirements = python3,kivy,certifi,pyjnius,android
+requirements = python3,kivy,certifi
 
 # Ekran Yönü ve Görünüm
 orientation = portrait
