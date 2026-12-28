@@ -11,7 +11,7 @@ source.include_exts = py,png,jpg,kv,atlas,json,po,xml
 version = 1.0
 
 # Gerekli Python Kütüphaneleri (deep_translator ve alt bağımlılıkları dahil)
-requirements = python3,kivy==2.3.0,certifi,pyjnius==1.6.1,android
+requirements = python3,kivy,certifi,pyjnius,android
 
 # Ekran Yönü ve Görünüm
 orientation = portrait
@@ -29,7 +29,7 @@ android.archs = arm64-v8a
 
 # Uygulama Açılışında Ağ ve Dosya İzinleri İçin Gerekli
 android.allow_backup = True
-p4a.branch = master
+p4a.branch = develop
 
 [buildozer]
 
