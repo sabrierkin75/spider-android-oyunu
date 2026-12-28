@@ -11,6 +11,16 @@ jobs:
       - name: Depoyu Klonla
         uses: actions/checkout@v4
 
+      - name: Disk Alanı Aç ve 4GB Swap Bellek Oluştur
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/ndk /opt/ghc /usr/local/share/boost
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+          df -h
+
       - name: Python 3.11 Kurulumu
         uses: actions/setup-python@v5
         with:
@@ -32,7 +42,7 @@ jobs:
       - name: Buildozer ve Uyumlu Cython Kurulumu
         run: |
           python -m pip install --upgrade pip
-          python -m pip install buildozer "Cython==0.29.37" "setuptools<70.0.0" wheel virtualenv
+          python -m pip install buildozer "Cython==0.29.36" "setuptools<70.0.0" wheel virtualenv
 
       - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
         run: |
@@ -56,10 +66,11 @@ jobs:
           rm -rf bin/
           
           export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2048m"
+          export MAKEFLAGS="-j2"
           python -m buildozer -v android debug
 
       - name: Üretilen APK Dosyasını Artifact Olarak Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Tercuman_v8a_v7a_1.0.0_final
+          name: Tercüman_v8a_1.0.0_final
           path: bin/*.apk
