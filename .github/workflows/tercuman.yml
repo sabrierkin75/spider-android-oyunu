@@ -56,7 +56,6 @@ jobs:
           rm -rf bin/
           
           export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2048m"
-          export PIP_NO_BUILD_ISOLATION=1
           python -m buildozer -v android debug
 
       - name: Üretilen APK Dosyasını Artifact Olarak Yükle
