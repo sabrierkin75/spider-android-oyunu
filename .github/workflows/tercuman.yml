@@ -24,10 +24,11 @@ jobs:
           libssl-dev libffi-dev libsqlite3-dev build-essential \
           autoconf libtool pkg-config python3-pip python3-setuptools python3-dev
 
-    - name: Buildozer Kurulumu
+    - name: Install dependencies
       run: |
-        python3 -m pip install --upgrade pip buildozer cython setuptools
-
+        python -m pip install --upgrade pip
+        pip install buildozer "Cython==0.29.36" virtualenv
+    
     - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
       run: |
         mkdir -p ~/.android && touch ~/.android/repositories.cfg
