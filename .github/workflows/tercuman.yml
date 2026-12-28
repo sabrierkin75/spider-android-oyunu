@@ -11,6 +11,11 @@ jobs:
     - name: Depoyu Klonla
       uses: actions/checkout@v4
 
+    - name: Python 3.11 Kurulumu
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
     - name: Java 17 Kurulumu
       uses: actions/setup-java@v5
       with:
@@ -22,11 +27,12 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y git zip unzip zlib1g-dev \
           libssl-dev libffi-dev libsqlite3-dev build-essential \
-          autoconf libtool pkg-config python3-pip python3-setuptools python3-dev
+          autoconf libtool pkg-config python3-dev
 
-    - name: Buildozer Kurulumu
+    - name: Buildozer ve Uyumlu Cython Kurulumu
       run: |
-        python3 -m pip install --upgrade pip buildozer cython setuptools
+        python -m pip install --upgrade pip
+        python -m pip install buildozer "Cython==0.29.36" "setuptools<70.0.0" wheel virtualenv
 
     - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
       run: |
@@ -53,7 +59,8 @@ jobs:
         rm -rf bin/
         
         export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2048m"
-        python3 -m buildozer -v android debug
+        export PIP_NO_BUILD_ISOLATION=1
+        python -m buildozer -v android debug
 
     - name: Üretilen APK Dosyasını Artifact Olarak Yükle
       uses: actions/upload-artifact@v4
