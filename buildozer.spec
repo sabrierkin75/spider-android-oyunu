@@ -11,7 +11,7 @@ source.include_exts = py,png,jpg,kv,atlas,json,po,xml
 version = 1.0
 
 # Gerekli Python Kütüphaneleri (deep_translator ve alt bağımlılıkları dahil)
-requirements = python3,kivy==2.3.0,deep-translator,requests,beautifulsoup4,soupsieve,urllib3,certifi,charset-normalizer,idna,pyjnius,android
+requirements = python3,kivy==2.3.0,certifi,pyjnius,android
 
 # Ekran Yönü ve Görünüm
 orientation = portrait
@@ -22,7 +22,7 @@ android.permissions = INTERNET,ACCESS_NETWORK_STATE,READ_EXTERNAL_STORAGE,WRITE_
 
 # Android SDK / NDK Ayarları (GitHub Actions ve güncel Buildozer uyumlu)
 android.api = 33
-android.minapi = 24
+android.minapi = 21
 android.ndk = 25b
 android.accept_sdk_license = True
 android.archs = arm64-v8a,armeabi-v7a
