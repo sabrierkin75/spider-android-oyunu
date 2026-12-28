@@ -25,10 +25,10 @@ jobs:
           autoconf libtool pkg-config python3-pip python3-setuptools python3-dev \
           cmake ninja-build ccache libncurses5-dev libncursesw5-dev libtinfo5
 
-    - name: Python Bağımlılıklarını Yükle
+    - name: Install Buildozer and dependencies
       run: |
-        python3 -m pip install --upgrade pip
-        pip install buildozer "Cython==0.29.36" virtualenv
+        pip install --upgrade pip
+        pip install buildozer cython==0.29.37 virtualenv
 
     - name: Android SDK ve Build-Tools 34.0.0 Kurulumu
       run: |
