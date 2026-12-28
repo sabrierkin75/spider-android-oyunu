@@ -8,7 +8,7 @@ package.domain = org.sabrierkin
 # Kaynak Dosya Ayarları (tercuman.py dosyasını main.py olarak adlandırın)
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json,po,xml
-version = 1.0
+version = 1.0.0
 
 # Gerekli Python Kütüphaneleri (deep_translator ve alt bağımlılıkları dahil)
 requirements = python3,kivy,certifi,pyjnius,android
