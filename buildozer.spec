@@ -23,17 +23,17 @@ android.permissions = INTERNET,ACCESS_NETWORK_STATE,READ_EXTERNAL_STORAGE,WRITE_
 android.api = 33
 android.minapi = 21
 # (int) Android NDK version to use
-android.ndk = 27b
+android.ndk = 25b
 
 # (str) Android NDK directory (if empty, it will be automatically downloaded.)
-android.ndk_path = /usr/local/lib/android/sdk/ndk/27.3.13750724
+#android.ndk_path = /usr/local/lib/android/sdk/ndk/27.3.13750724
 
 android.accept_sdk_license = True
 android.archs = arm64-v8a
 
 # Uygulama Açılışında Ağ ve Dosya İzinleri İçin Gerekli
 android.allow_backup = True
-p4a.branch = develop
+p4a.branch = release-2024.01.21
 
 [buildozer]
 
