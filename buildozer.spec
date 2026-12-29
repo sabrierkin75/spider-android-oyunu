@@ -11,7 +11,7 @@ source.include_exts = py,png,jpg,kv,atlas,json,po,xml
 version = 1.0.0
 
 # Gerekli Python Kütüphaneleri
-requirements = python3,kivy,certifi
+requirements = python3,kivy==2.3.0,certifi
 
 # Ekran Yönü ve Görünüm
 orientation = portrait
@@ -23,7 +23,12 @@ android.permissions = INTERNET,ACCESS_NETWORK_STATE,READ_EXTERNAL_STORAGE,WRITE_
 # Android SDK / NDK Ayarları (GitHub Actions ve güncel Buildozer uyumlu)
 android.api = 33
 android.minapi = 21
-android.ndk = 25b
+# (int) Android NDK version to use
+android.ndk = 27b
+
+# (str) Android NDK directory (if empty, it will be automatically downloaded.)
+android.ndk_path = /usr/local/lib/android/sdk/ndk/27.3.13750724
+
 android.accept_sdk_license = True
 android.archs = arm64-v8a
 
