@@ -8,7 +8,7 @@ package.domain = org.sabrierkin
 # Kaynak Dosya Ayarları
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json,po,xml
-version = 1.0.0
+version = 2.0.0
 icon.filename = %(source.dir)s/tercuman.png
 
 # Gerekli Python Kütüphaneleri
