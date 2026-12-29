@@ -17,7 +17,7 @@ orientation = portrait
 fullscreen = 0
 
 # Android İzinleri (İnternet çevirisi + Android 10/11/13+ Depolama Erişimi)
-android.permissions = INTERNET,ACCESS_NETWORK_STATE,READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,MANAGE_EXTERNAL_STORAGE,READ_MEDIA_IMAGES
+android.permissions = INTERNET,READ_EXTERNAL_STORAGE,WRITE_EXTERNAL_STORAGE,MANAGE_EXTERNAL_STORAGE
 
 # Android SDK / NDK Ayarları (GitHub Actions ve güncel Buildozer uyumlu)
 android.api = 33
