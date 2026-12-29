@@ -11,8 +11,7 @@ source.include_exts = py,png,jpg,kv,atlas,json,po,xml
 version = 1.0.0
 
 # Gerekli Python Kütüphaneleri
-requirements = python3==3.11.5,kivy==2.3.0,certifi
-
+requirements = hostpython3==3.11.5,python3==3.11.5,kivy==2.3.0,requests,certifi
 # Ekran Yönü ve Görünüm
 orientation = portrait
 fullscreen = 0
