@@ -51,6 +51,8 @@ jobs:
           mkdir -p ~/.android && touch ~/.android/repositories.cfg
           mkdir -p ~/.buildozer/android/platform
           
+          ln -s /usr/share/ant ~/.buildozer/android/platform/apache-ant-1.9.4
+          
           SDK_SRC="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           cp -r "$SDK_SRC" ~/.buildozer/android/platform/android-sdk
           
@@ -74,5 +76,5 @@ jobs:
       - name: Üretilen APK Dosyasını Artifact Olarak Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Tercüman_v8a_1.0.0_final
+          name: Tercüman_v8a_2.0.0_final
           path: bin/*.apk
