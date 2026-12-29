@@ -9,6 +9,7 @@ package.domain = org.sabrierkin
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json,po,xml
 version = 1.0.0
+icon.filename = %(source.dir)s/tercuman.png
 
 # Gerekli Python Kütüphaneleri
 requirements = hostpython3==3.11.5,python3==3.11.5,kivy==2.3.0,requests,certifi
