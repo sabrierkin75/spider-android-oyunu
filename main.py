@@ -414,13 +414,14 @@ class CiktiOnizlemePopup(Popup):
             return
         orijinal_yol = self.dosyalar[self.indeks]
         ad, _ = os.path.splitext(os.path.basename(orijinal_yol))
-        # Eğer dosya adında zaten _seffaf veya _tamirli varsa temizle ki _seffaf_tamirli olmasın
         temiz_ad = ad.replace("_tamirli", "").replace("_seffaf", "")
 
         if self.aktif_kayit_yolu:
             motor.cv2_yaz_guvenli(self.aktif_kayit_yolu, self.aktif_bgra)
 
-        hedef_klasor = self.cikti_klasoru if self.cikti_klasoru else os.path.dirname(self.aktif_kayit_yolu)
+        hedef_klasor = self.cikti_klasoru or (
+            os.path.dirname(self.aktif_kayit_yolu) if self.aktif_kayit_yolu else self.klasor_yolu
+        )
         os.makedirs(hedef_klasor, exist_ok=True)
         hedef = os.path.join(hedef_klasor, f"{temiz_ad}_tamirli.png")
         motor.cv2_yaz_guvenli(hedef, self.aktif_bgra)
@@ -1148,22 +1149,8 @@ class MedyaStudyosuApp(App):
             else:
                 self.log("Önizleme kareleri oluşturulamadı.")
 
-        btn_onizle.bind(on_release=_manuel_onizle)
+        btn_onizle.bind(on_release=_canli_animasyon_onizle)
         alt_cubuk.add_widget(btn_onizle)
-
-        # YENİ: Yeşil / Kırmızı İşaretleme Ekranını Açan Buton
-        btn_isaretle = Button(text="İşaretle", background_color=(0.15, 0.65, 0.35, 1), bold=True)
-        def _isaretle_ekrani_ac(*a):
-            klasor = popup.degerler.get("klasor")
-            if not klasor:
-                return self.log("İşaretleme için önce bir klasör seçin!")
-            cikti_adi = popup.widgetlar["cikti"].text.strip() or "Seffaf_Sonuclar"
-            hedef_klasor = os.path.join(klasor, cikti_adi)
-            popup.dismiss()
-            AkilliIsaretlemePopup(klasor, cikti_klasoru=hedef_klasor, log_cb=self.log).open()
-
-        btn_isaretle.bind(on_release=_isaretle_ekrani_ac)
-        alt_cubuk.add_widget(btn_isaretle)
 
         popup.open()
 

@@ -719,7 +719,7 @@ def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kar
         by = max(0, min(h - 1, by))
         bw = min(w - bx, bw)
         bh = min(h - by, bh)
-        if bw <= 1 or bh <= 1:
+        if bw <= 2 or bh <= 2:
             continue
 
         agirlik = np.zeros((h, w), dtype=np.float32)
@@ -897,7 +897,7 @@ def coklu_bolgesel_animasyon_onizleme_uret(resim_yolu, bolge_ayarlari, kare_sayi
         by = max(0, min(yeni_h - 1, by))
         bw = min(yeni_w - bx, bw)
         bh = min(yeni_h - by, bh)
-        if bw <= 1 or bh <= 1:
+        if bw <= 2 or bh <= 2:
             continue
 
         agirlik = np.zeros((yeni_h, yeni_w), dtype=np.float32)

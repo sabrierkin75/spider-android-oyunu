@@ -665,7 +665,10 @@ class CokluBolgeSeciciPopup(Popup):
             return
         self.dismiss()
         if self.on_tamam:
-            self.on_tamam(secilenler)
+            try:
+                self.on_tamam(secilenler)
+            except Exception as e:
+                print("Bölge ayar ekranı açılış hatası:", e)
 
 class HizalamaTuvali(Widget):
     """Sanal ızgara, merkez artısı, hayalet katman ve döndürme/kaydırma destekli hizalama tuvali."""
@@ -1993,9 +1996,15 @@ class SeffafBoyamaPopup(Popup):
             except ValueError:
                 w, h = 256, 256
 
-            yol = os.path.join(self.kaynak_klasor, ad)
-            bos_img = PILImage.new("RGBA", (w, h), (0, 0, 0, 0))
-            bos_img.save(yol, "PNG")
+            try:
+                yol = os.path.join(self.kaynak_klasor, ad)
+                bos_img = PILImage.new("RGBA", (w, h), (0, 0, 0, 0))
+                bos_img.save(yol, "PNG")
+            except Exception as e:
+                self.log_cb(f"Tuval oluşturma hatası: {e}")
+                pop.dismiss()
+                return
+
             self._dosya_listesini_yenile()
             if ad in self.dosyalar:
                 self.indeks = self.dosyalar.index(ad)
@@ -2003,18 +2012,6 @@ class SeffafBoyamaPopup(Popup):
             self._mod_sec("firca")
             self.log_cb(f"Yeni şeffaf tuval oluşturuldu: {ad} ({w}x{h})")
             pop.dismiss()
-
-        btn_iptal.bind(on_release=lambda *a: pop.dismiss())
-        btn_olustur.bind(on_release=_olustur_tiklandi)
-        btn_bar.add_widget(btn_iptal)
-        btn_bar.add_widget(btn_olustur)
-
-        icerik.add_widget(satir_ad)
-        icerik.add_widget(satir_w)
-        icerik.add_widget(satir_h)
-        icerik.add_widget(btn_bar)
-        pop.content = icerik
-        pop.open()
 
     def _dolu_degistir(self, *args):
         self.tuval.sekil_dolu = not self.tuval.sekil_dolu
