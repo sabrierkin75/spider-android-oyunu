@@ -8,62 +8,71 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-    - name: Depoyu Klonla
-      uses: actions/checkout@v4
+      - name: Depoyu Klonla
+        uses: actions/checkout@v4
 
-    - name: Python 3.11 Kurulumu
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
+      - name: Disk Alanı Aç ve 4GB Swap Bellek Oluştur
+        run: |
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+          df -h
 
-    - name: Java 17 Kurulumu
-      uses: actions/setup-java@v5
-      with:
-        distribution: 'temurin'
-        java-version: '17'
+      - name: Python 3.11 Kurulumu
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-    - name: İşletim Sistemi Bağımlılıklarını Yükle
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y git zip unzip zlib1g-dev \
-          libssl-dev libffi-dev libsqlite3-dev build-essential \
-          autoconf libtool pkg-config python3-dev
+      - name: Java 17 Kurulumu
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: "17"
 
-    - name: Buildozer ve Uyumlu Cython Kurulumu
-      run: |
-        python -m pip install --upgrade pip
-        python -m pip install buildozer "Cython==0.29.36" "setuptools<70.0.0" wheel virtualenv
+      - name: İşletim Sistemi Bağımlılıklarını Yükle
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip zlib1g-dev \
+            libssl-dev libffi-dev libsqlite3-dev build-essential \
+            autoconf libtool pkg-config python3-dev
 
-    - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
-      run: |
-        mkdir -p ~/.android && touch ~/.android/repositories.cfg
-        mkdir -p ~/.buildozer/android/platform
-        
-        # Sistemdeki hazır Android SDK yolunu bul ve kopyala
-        SDK_SRC="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-        cp -r "$SDK_SRC" ~/.buildozer/android/platform/android-sdk
-        
-        # Buildozer'ın aradığı eski 'tools' yolunu yeni 'cmdline-tools/latest' yoluna bağla
-        rm -rf ~/.buildozer/android/platform/android-sdk/tools
-        ln -s ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest ~/.buildozer/android/platform/android-sdk/tools
-        
-        # Çakışma olmaması için mevcut build-tools sürümlerini temizle ve 34.0.0 kur
-        rm -rf ~/.buildozer/android/platform/android-sdk/build-tools/*
-        SDKMGR=~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager
-        yes | $SDKMGR --licenses
-        $SDKMGR "platform-tools" "platforms;android-33" "build-tools;34.0.0"
+      - name: Buildozer ve Uyumlu Cython Kurulumu
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install buildozer "Cython==0.29.36" "setuptools<70.0.0" wheel virtualenv
 
-    - name: APK Derleme
-      run: |
-        rm -rf .buildozer/
-        rm -rf bin/
-        
-        export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2048m"
-        export PIP_NO_BUILD_ISOLATION=1
-        python -m buildozer -v android debug
+      - name: Android SDK ve Build-Tools 34.0.0 Ön Kurulumu
+        run: |
+          mkdir -p ~/.android && touch ~/.android/repositories.cfg
+          mkdir -p ~/.buildozer/android/platform
+          
+          SDK_SRC="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          cp -r "$SDK_SRC" ~/.buildozer/android/platform/android-sdk
+          
+          rm -rf ~/.buildozer/android/platform/android-sdk/tools
+          ln -s ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest ~/.buildozer/android/platform/android-sdk/tools
+          
+          rm -rf ~/.buildozer/android/platform/android-sdk/build-tools/*
+          SDKMGR=~/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager
+          yes | $SDKMGR --licenses
+          $SDKMGR "platform-tools" "platforms;android-33" "build-tools;34.0.0"
 
-    - name: Üretilen APK Dosyasını Artifact Olarak Yükle
-      uses: actions/upload-artifact@v4
-      with:
-        name: Tercüman_v8a_v7a_1.0.0_final
-        path: bin/*.apk
+      - name: APK Derleme
+        run: |
+          rm -rf .buildozer/
+          rm -rf bin/
+          
+          export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2048m"
+          export MAKEFLAGS="-j2"
+          python -m buildozer -v android debug
+
+      - name: Üretilen APK Dosyasını Artifact Olarak Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tercüman_v8a_1.0.0_final
+          path: bin/*.apk
