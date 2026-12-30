@@ -1201,14 +1201,14 @@ def _video_yazici_olustur(cikis_yolu, genislik, yukseklik, fps, log_cb=print):
             pass
     return None
 
-
 def video_duzenle_islem(
     video_yolu, cikis_yolu,
     baslangic_sn=0.0, bitis_sn=0.0,
     kirp_ust=0, kirp_alt=0, kirp_sol=0, kirp_sag=0,
-    dondur_secenek="0", ek_video_yolu=None, log_cb=print
+    dondur_secenek="0", ek_video_yolu=None,
+    yeni_genislik=0, yeni_yukseklik=0, yeni_fps=0.0, log_cb=print
 ):
-    """Android MediaMetadataRetriever/MediaCodec veya OpenCV ile videoyu keser, kırpar, döndürür ve birleştirir."""
+    """Android MediaMetadataRetriever/MediaCodec veya OpenCV ile videoyu keser, kırpar, boyutlandırır, FPS değiştirir, döndürür ve birleştirir."""
     if not os.path.exists(video_yolu):
         log_cb("HATA: Ana video bulunamadı!")
         return False
@@ -1233,21 +1233,38 @@ def video_duzenle_islem(
             frame = cv2.flip(frame, 0)
         return frame
 
-    ornek_bgr, fps, sure_sn, _, _ = video_kare_ve_bilgi_getir(video_yolu, baslangic_sn)
+    ornek_bgr, kaynak_fps, sure_sn, _, _ = video_kare_ve_bilgi_getir(video_yolu, baslangic_sn)
     if ornek_bgr is None:
         log_cb("HATA: Videodan görüntü karesi okunamadı!")
         return False
 
+    cikis_fps = float(yeni_fps) if (yeni_fps and yeni_fps > 0.5) else kaynak_fps
     ornek_islenmis = _kare_isle(ornek_bgr)
-    hedef_h, hedef_w = ornek_islenmis.shape[:2]
+    ham_h, ham_w = ornek_islenmis.shape[:2]
 
-    out = _video_yazici_olustur(cikis_yolu, hedef_w, hedef_h, fps, log_cb)
+    # Hedef boyut hesaplama (Sadece biri girilirse en-boy oranını otomatik korur)
+    if yeni_genislik > 0 and yeni_yukseklik > 0:
+        hedef_w, hedef_h = yeni_genislik, yeni_yukseklik
+    elif yeni_genislik > 0:
+        hedef_w = yeni_genislik
+        hedef_h = max(2, int(round(ham_h * (yeni_genislik / float(ham_w)))))
+    elif yeni_yukseklik > 0:
+        hedef_h = yeni_yukseklik
+        hedef_w = max(2, int(round(ham_w * (yeni_yukseklik / float(ham_h)))))
+    else:
+        hedef_w, hedef_h = ham_w, ham_h
+
+    # Donanım kodlayıcılar (MediaCodec) için çift sayı çözünürlük garantisi
+    hedef_w = hedef_w if hedef_w % 2 == 0 else max(2, hedef_w - 1)
+    hedef_h = hedef_h if hedef_h % 2 == 0 else max(2, hedef_h - 1)
+
+    out = _video_yazici_olustur(cikis_yolu, hedef_w, hedef_h, cikis_fps, log_cb)
     if out is None:
         log_cb("HATA: Cihazda uygun MP4 video kodlayıcı bulunamadı!")
         return False
 
     bitis_hedef = bitis_sn if bitis_sn > baslangic_sn else sure_sn
-    log_cb(f"Video işleniyor ({hedef_w}x{hedef_h} | {baslangic_sn:.1f}-{bitis_hedef:.1f} sn)...")
+    log_cb(f"Video işleniyor ({hedef_w}x{hedef_h} | {cikis_fps:.1f} FPS | {baslangic_sn:.1f}-{bitis_hedef:.1f} sn)...")
 
     android_basarili = False
     try:
@@ -1261,7 +1278,7 @@ def video_duzenle_islem(
             max_s = (int(s_str) / 1000.0) if s_str else 0.0
             son_s = min(max_s, bit_s) if bit_s > 0 else max_s
 
-            adim_us = int(1_000_000 / max(1.0, fps))
+            adim_us = int(1_000_000 / max(1.0, cikis_fps))
             su_an_us = int(max(0.0, bas_s) * 1_000_000)
             bitis_us = int(son_s * 1_000_000)
             sayac = 0
@@ -1275,7 +1292,8 @@ def video_duzenle_islem(
                         if donustur_uygula:
                             bgr = _kare_isle(bgr)
                         if bgr.shape[1] != hedef_w or bgr.shape[0] != hedef_h:
-                            bgr = cv2.resize(bgr, (hedef_w, hedef_h))
+                            interp = cv2.INTER_AREA if hedef_w < bgr.shape[1] else cv2.INTER_CUBIC
+                            bgr = cv2.resize(bgr, (hedef_w, hedef_h), interpolation=interp)
                         out.write(bgr)
                         sayac += 1
                         if sayac % 45 == 0:
@@ -1297,18 +1315,23 @@ def video_duzenle_islem(
 
     if not android_basarili:
         cap = cv2.VideoCapture(video_yolu)
-        bas_k = int(baslangic_sn * fps)
-        bit_k = int(bitis_hedef * fps)
+        bas_k = int(baslangic_sn * kaynak_fps)
+        bit_k = int(bitis_hedef * kaynak_fps)
         cap.set(cv2.CAP_PROP_POS_FRAMES, bas_k)
         idx = bas_k
+        adim_oran = kaynak_fps / cikis_fps
+        sonraki_hedef_k = float(bas_k)
         while idx < bit_k:
             ret, frame = cap.read()
             if not ret or frame is None:
                 break
-            isl = _kare_isle(frame)
-            if isl.shape[1] != hedef_w or isl.shape[0] != hedef_h:
-                isl = cv2.resize(isl, (hedef_w, hedef_h))
-            out.write(isl)
+            if idx >= int(round(sonraki_hedef_k)):
+                isl = _kare_isle(frame)
+                if isl.shape[1] != hedef_w or isl.shape[0] != hedef_h:
+                    interp = cv2.INTER_AREA if hedef_w < isl.shape[1] else cv2.INTER_CUBIC
+                    isl = cv2.resize(isl, (hedef_w, hedef_h), interpolation=interp)
+                out.write(isl)
+                sonraki_hedef_k += adim_oran
             idx += 1
         cap.release()
 
@@ -1319,7 +1342,8 @@ def video_duzenle_islem(
                 if not ret2 or frame2 is None:
                     break
                 if frame2.shape[1] != hedef_w or frame2.shape[0] != hedef_h:
-                    frame2 = cv2.resize(frame2, (hedef_w, hedef_h))
+                    interp = cv2.INTER_AREA if hedef_w < frame2.shape[1] else cv2.INTER_CUBIC
+                    frame2 = cv2.resize(frame2, (hedef_w, hedef_h), interpolation=interp)
                 out.write(frame2)
             cap2.release()
 

@@ -551,13 +551,14 @@ class AyarPopup(Popup):
             self.on_baslat(self.degerler)
 
 class AnimasyonOnizlemePopup(Popup):
-    """Üretilen animasyon karelerini şeffaf dama tahtası üzerinde GIF gibi döngüde oynatır."""
-    def __init__(self, kareler_rgba, **kwargs):
+    """Üretilen veya seçilen kareleri şeffaf dama tahtası üzerinde GIF gibi döngüde oynatır."""
+    def __init__(self, kareler_rgba, baslangic_ms=None, **kwargs):
         super().__init__(**kwargs)
         self.title = "Canlı Animasyon Önizleme (GIF Döngüsü)"
         self.size_hint = (0.94, 0.85)
         self.dokular = []
         self.indeks = 0
+        self.ozel_sure = (max(10, int(baslangic_ms)) / 1000.0) if baslangic_ms else None
         self.hiz_secenekleri = [(0.16, "Yavaş"), (0.10, "Normal"), (0.05, "Hızlı")]
         self.hiz_idx = 1
         self._ev = None
@@ -583,7 +584,8 @@ class AnimasyonOnizlemePopup(Popup):
         ana.add_widget(self.tuval_kutusu)
 
         alt = BoxLayout(size_hint_y=None, height="44dp", spacing=6)
-        self.btn_hiz = Button(text="Hız: Normal", background_color=(0.25, 0.45, 0.70, 1))
+        hiz_baslik = f"Hız: {int(round(self.ozel_sure * 1000))}ms" if self.ozel_sure else "Hız: Normal"
+        self.btn_hiz = Button(text=hiz_baslik, background_color=(0.25, 0.45, 0.70, 1))
         btn_kapat = Button(text="Kapat (Ayarlara Dön)", background_color=(0.75, 0.25, 0.25, 1), bold=True)
 
         self.btn_hiz.bind(on_release=self._hiz_degistir)
@@ -618,8 +620,21 @@ class AnimasyonOnizlemePopup(Popup):
     def _oynatmayi_baslat(self):
         if self._ev:
             self._ev.cancel()
-        sure, _ = self.hiz_secenekleri[self.hiz_idx]
+        if self.ozel_sure is not None:
+            sure = self.ozel_sure
+        else:
+            sure, _ = self.hiz_secenekleri[self.hiz_idx]
         self._ev = Clock.schedule_interval(self._sonraki_kare, sure)
+
+    def _hiz_degistir(self, *a):
+        if self.ozel_sure is not None:
+            self.ozel_sure = None
+            self.hiz_idx = 0
+        else:
+            self.hiz_idx = (self.hiz_idx + 1) % len(self.hiz_secenekleri)
+        _, ad = self.hiz_secenekleri[self.hiz_idx]
+        self.btn_hiz.text = f"Hız: {ad}"
+        self._oynatmayi_baslat()
 
     def _sonraki_kare(self, dt):
         if not self.dokular:
@@ -628,21 +643,161 @@ class AnimasyonOnizlemePopup(Popup):
         self.img_widget.texture = self.dokular[self.indeks]
         self.bilgi_lbl.text = f"Kare: {self.indeks + 1} / {len(self.dokular)}"
 
-    def _hiz_degistir(self, *a):
-        self.hiz_idx = (self.hiz_idx + 1) % len(self.hiz_secenekleri)
-        _, ad = self.hiz_secenekleri[self.hiz_idx]
-        self.btn_hiz.text = f"Hız: {ad}"
-        self._oynatmayi_baslat()
+    def on_dismiss(self):
+        if self._ev:
+            self._ev.cancel()
+        super().on_dismiss()
+
+class TekResimOnizlemePopup(Popup):
+    """Menü 2, 6, 7 ve 10 için klasördeki görseller üzerinde canlı işlem önizlemesi sunar."""
+    def __init__(self, baslik, klasor_yolu, islem_fn, **kwargs):
+        super().__init__(**kwargs)
+        self.title = baslik
+        self.size_hint = (0.94, 0.86)
+        self.islem_fn = islem_fn
+        self.dosyalar = sorted(
+            [os.path.join(klasor_yolu, f) for f in os.listdir(klasor_yolu) if f.lower().endswith(motor.DESTEKLENEN_RESIMLER)],
+            key=lambda m: [int(c) if c.isdigit() else c.lower() for c in __import__("re").split(r"(\d+)", os.path.basename(m))]
+        ) if os.path.exists(klasor_yolu) else []
+        self.indeks = 0
+
+        ana = BoxLayout(orientation="vertical", spacing=6, padding=6)
+        self.bilgi_lbl = Label(text="", size_hint_y=None, height="28dp", bold=True, font_size="12.5sp")
+        ana.add_widget(self.bilgi_lbl)
+
+        self.tuval = BoxLayout(size_hint_y=1)
+        with self.tuval.canvas.before:
+            Color(1, 1, 1, 1)
+            self.dama_rect = Rectangle(pos=self.tuval.pos, size=self.tuval.size)
+        self.tuval.bind(pos=self._dama_guncelle, size=self._dama_guncelle)
+
+        self.img_widget = KivyImage(allow_stretch=True, keep_ratio=True)
+        self.tuval.add_widget(self.img_widget)
+        ana.add_widget(self.tuval)
+
+        alt = BoxLayout(size_hint_y=None, height="42dp", spacing=6)
+        btn_geri = Button(text="< Önceki", background_color=(0.25, 0.40, 0.65, 1))
+        btn_ileri = Button(text="Sonraki >", background_color=(0.25, 0.40, 0.65, 1))
+        btn_kapat = Button(text="Kapat", background_color=(0.75, 0.25, 0.25, 1), bold=True)
+
+        btn_geri.bind(on_release=lambda *a: self._degistir(-1))
+        btn_ileri.bind(on_release=lambda *a: self._degistir(1))
+        btn_kapat.bind(on_release=lambda *a: self.dismiss())
+
+        alt.add_widget(btn_geri)
+        alt.add_widget(btn_ileri)
+        alt.add_widget(btn_kapat)
+        ana.add_widget(alt)
+
+        self.content = ana
+        self._goster()
+
+    def _dama_guncelle(self, inst, val):
+        self.dama_rect.pos = inst.pos
+        self.dama_rect.size = inst.size
+        try:
+            yy, xx = np.indices((64, 64))
+            desen = ((xx // 8) + (yy // 8)) % 2
+            doku_arr = np.where(desen[:, :, None] == 0, 210, 155).astype(np.uint8)
+            doku_rgb = np.repeat(doku_arr, 3, axis=2)
+            tex = Texture.create(size=(64, 64), colorfmt="rgb")
+            tex.wrap = "repeat"
+            tex.blit_buffer(doku_rgb.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
+            self.dama_rect.texture = tex
+            self.dama_rect.tex_coords = (0, 0, max(1, inst.width / 64.0), 0, max(1, inst.width / 64.0), max(1, inst.height / 64.0), 0, max(1, inst.height / 64.0))
+        except Exception:
+            pass
+
+    def _degistir(self, adim):
+        if self.dosyalar:
+            self.indeks = (self.indeks + adim) % len(self.dosyalar)
+            self._goster()
+
+    def _goster(self):
+        if not self.dosyalar:
+            self.bilgi_lbl.text = "Gösterilecek görsel bulunamadı."
+            return
+        yol = self.dosyalar[self.indeks]
+        ham = motor.cv2_oku_guvenli(yol, motor.cv2.IMREAD_UNCHANGED)
+        if ham is None:
+            return
+        if ham.ndim == 2:
+            ham = motor.cv2.cvtColor(ham, motor.cv2.COLOR_GRAY2BGRA)
+        elif ham.shape[2] == 3:
+            ham = motor.cv2.cvtColor(ham, motor.cv2.COLOR_BGR2BGRA)
+
+        sonuc_bgra, aciklama = self.islem_fn(ham)
+        h, w = sonuc_bgra.shape[:2]
+        self.bilgi_lbl.text = f"[{self.indeks + 1}/{len(self.dosyalar)}] {os.path.basename(yol)} | {w}x{h} {aciklama}"
+
+        rgba = motor.cv2.cvtColor(sonuc_bgra, motor.cv2.COLOR_BGRA2RGBA)
+        rgba = motor.cv2.flip(rgba, 0)
+        tex = Texture.create(size=(w, h), colorfmt="rgba")
+        tex.blit_buffer(rgba.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
+        self.img_widget.texture = tex
+
+class IslemAnimasyonPopup(Popup):
+    """Arka planda işlem sürerken dönen halka ve anlık durum mesajı gösteren pencere."""
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.title = ""
+        self.separator_height = 0
+        self.size_hint = (0.76, 0.30)
+        self.auto_dismiss = False
+        self.background_color = (0.10, 0.13, 0.18, 0.96)
+        self._aci = 0
+        self._ev = None
+
+        from kivy.uix.widget import Widget
+        from kivy.graphics import Line
+
+        ana = BoxLayout(orientation="vertical", padding=12, spacing=8)
+
+        self.spinner_tuval = Widget(size_hint_y=1)
+        with self.spinner_tuval.canvas:
+            Color(0.22, 0.28, 0.36, 0.5)
+            self.arka_halka = Line(circle=(0, 0, 24), width=3.5)
+            Color(0.20, 0.85, 0.55, 1.0)
+            self.donen_yay = Line(circle=(0, 0, 24, 0, 110), width=4.0)
+
+        self.spinner_tuval.bind(pos=self._konum_guncelle, size=self._konum_guncelle)
+        ana.add_widget(self.spinner_tuval)
+
+        self.durum_lbl = Label(
+            text="İşlem yapılıyor, lütfen bekleyin...",
+            size_hint_y=None, height="40dp", font_size="12.5sp",
+            bold=True, halign="center", valign="middle"
+        )
+        self.durum_lbl.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 10, None)))
+        ana.add_widget(self.durum_lbl)
+
+        self.content = ana
+
+    def _konum_guncelle(self, *args):
+        cx, cy = self.spinner_tuval.center_x, self.spinner_tuval.center_y
+        self.arka_halka.circle = (cx, cy, 24)
+        self.donen_yay.circle = (cx, cy, 24, self._aci, self._aci + 110)
+
+    def _animasyon_adimi(self, dt):
+        self._aci = (self._aci - 12) % 360
+        cx, cy = self.spinner_tuval.center_x, self.spinner_tuval.center_y
+        self.donen_yay.circle = (cx, cy, 24, self._aci, self._aci + 110)
+
+    def on_open(self):
+        super().on_open()
+        self._ev = Clock.schedule_interval(self._animasyon_adimi, 1.0 / 30.0)
 
     def on_dismiss(self):
         if self._ev:
             self._ev.cancel()
+            self._ev = None
         super().on_dismiss()
 
 class MedyaStudyosuApp(App):
     def build(self):
         self.title = "Medya Stüdyosu"
         self.islem_devam_ediyor = False
+        self.yukleme_popup = None
         Window.bind(on_keyboard=self._geri_tusu_yakala)
         Clock.schedule_once(lambda dt: android_izinlerini_iste(self.log), 0.5)
         Clock.schedule_once(lambda dt: ekrani_acik_tut(True), 0.8)
@@ -727,10 +882,43 @@ class MedyaStudyosuApp(App):
     def _geri_tusu_yakala(self, window, key, *args):
         if key == 27:
             for widget in Window.children:
+                if isinstance(widget, IslemAnimasyonPopup):
+                    return True
                 if isinstance(widget, Popup):
                     widget.dismiss()
                     return True
+
+            self._cikis_onayi_sor()
+            return True
         return False
+
+    def _cikis_onayi_sor(self):
+        onay_pop = Popup(
+            title="Çıkış Onayı",
+            size_hint=(0.82, 0.30),
+            auto_dismiss=True
+        )
+        kutu = BoxLayout(orientation="vertical", padding=12, spacing=10)
+        lbl = Label(
+            text="Uygulamadan çıkmak istiyor musunuz?",
+            font_size="14sp", bold=True, halign="center", valign="middle"
+        )
+        lbl.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 10, None)))
+        kutu.add_widget(lbl)
+
+        btn_bar = BoxLayout(size_hint_y=None, height="42dp", spacing=8)
+        btn_hayir = Button(text="Hayır", background_color=(0.25, 0.45, 0.70, 1), bold=True)
+        btn_evet = Button(text="Evet, Çık", background_color=(0.75, 0.22, 0.22, 1), bold=True)
+
+        btn_hayir.bind(on_release=lambda *a: onay_pop.dismiss())
+        btn_evet.bind(on_release=lambda *a: (onay_pop.dismiss(), self.stop()))
+
+        btn_bar.add_widget(btn_hayir)
+        btn_bar.add_widget(btn_evet)
+        kutu.add_widget(btn_bar)
+
+        onay_pop.content = kutu
+        onay_pop.open()
 
     def log(self, mesaj):
         Clock.schedule_once(lambda dt: self._log_ekle(str(mesaj)))
@@ -740,13 +928,22 @@ class MedyaStudyosuApp(App):
         if len(self.log_lbl.text) > 12000:
             self.log_lbl.text = self.log_lbl.text[-10000:]
         Clock.schedule_once(lambda dt: setattr(self.scroll_log, "scroll_y", 0), 0)
+        if self.yukleme_popup is not None:
+            self.yukleme_popup.durum_lbl.text = metin[:75]
 
     def arka_planda_calistir(self, hedef_fn):
         if self.islem_devam_ediyor:
             self.log("UYARI: Devam eden bir işlem var, lütfen bitmesini bekleyin!")
             return
         self.islem_devam_ediyor = True
+        self.yukleme_popup = IslemAnimasyonPopup()
+        self.yukleme_popup.open()
         self.log("İşlem başlatıldı, bekleyin...")
+
+        def _animasyonu_kapat(dt):
+            if self.yukleme_popup is not None:
+                self.yukleme_popup.dismiss()
+                self.yukleme_popup = None
 
         def sarmalayici():
             try:
@@ -755,6 +952,7 @@ class MedyaStudyosuApp(App):
                 self.log(f"BEKLENMEYEN HATA: {e}")
             finally:
                 self.islem_devam_ediyor = False
+                Clock.schedule_once(_animasyonu_kapat, 0.25)
 
         threading.Thread(target=sarmalayici, daemon=True).start()
 
@@ -895,7 +1093,39 @@ class MedyaStudyosuApp(App):
                 4: guvenli_int(d["sag"], 0)
             }
             self.arka_planda_calistir(lambda: motor.dinamik_kareleri_kirp(d["klasor"], f"{d['klasor']}_kirpilmis", miktar, self.log))
-        AyarPopup("Kenar Kırpma", alanlar, baslat).open()
+
+        popup = AyarPopup("Kenar Kırpma", alanlar, baslat)
+        btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
+
+        def _kirp_onizle(*a):
+            klasor = popup.degerler.get("klasor")
+            if not klasor: return self.log("Önizleme için önce bir klasör seçin!")
+            u = max(0, guvenli_int(popup.widgetlar["ust"].text, 0))
+            alt = max(0, guvenli_int(popup.widgetlar["alt"].text, 0))
+            sol = max(0, guvenli_int(popup.widgetlar["sol"].text, 0))
+            sag = max(0, guvenli_int(popup.widgetlar["sag"].text, 0))
+
+            def _islem(img):
+                h, w = img.shape[:2]
+                y2, x2 = h - alt, w - sag
+                if x2 <= sol or y2 <= u:
+                    return img, "(HATA: Kırpma boyutu resimden büyük!)"
+                goster = img.copy()
+                # Kesilecek bölgeleri kırmızı yarı saydam boya ve kesim çerçevesini çiz
+                overlay = goster.copy()
+                overlay[:u, :] = (0, 0, 255, 220)
+                overlay[y2:, :] = (0, 0, 255, 220)
+                overlay[:, :sol] = (0, 0, 255, 220)
+                overlay[:, x2:] = (0, 0, 255, 220)
+                motor.cv2.addWeighted(overlay, 0.45, goster, 0.55, 0, goster)
+                motor.cv2.rectangle(goster, (sol, u), (x2 - 1, y2 - 1), (0, 255, 100, 255), 2)
+                return goster, f"-> Yeni: {x2 - sol}x{y2 - u}"
+
+            TekResimOnizlemePopup("Kırpma Önizleme (Kırmızı Alan Kesilir)", klasor, _islem).open()
+
+        btn_onizle.bind(on_release=_kirp_onizle)
+        popup.alt_cubuk.add_widget(btn_onizle)
+        popup.open()
 
     def menu_3_isim(self):
         alanlar = [
@@ -923,20 +1153,72 @@ class MedyaStudyosuApp(App):
             {"id": "kanat", "tip": "renk", "etiket": "Kanat Rengi:"},
             {"id": "boyut", "tip": "metin", "etiket": "Tuval (G,Y):", "varsayilan": "600,600"},
         ]
+        def _tuval_oku(metin):
+            parca = [int(x.strip()) for x in metin.split(",")]
+            if len(parca) != 2 or parca[0] <= 0 or parca[1] <= 0:
+                raise ValueError
+            return (parca[0], parca[1])
+
         def baslat(d):
             if not d["gif"]: return self.log("HATA: GIF seçilmedi!")
             try:
-                parca = [int(x.strip()) for x in d["boyut"].split(",")]
-                if len(parca) != 2 or parca[0] <= 0 or parca[1] <= 0:
-                    raise ValueError
-                tuval = (parca[0], parca[1])
+                tuval = _tuval_oku(d["boyut"])
             except Exception:
                 return self.log("HATA: Tuval boyutu 'Genişlik,Yükseklik' formatında olmalıdır (Örn: 600,600)!")
 
             ad, _ = os.path.splitext(os.path.basename(d["gif"]))
             cikis = os.path.join(os.path.dirname(d["gif"]), f"{ad}_odakli")
             self.arka_planda_calistir(lambda: motor.gif_karelerini_ayir_ve_merkezle(d["gif"], cikis, True, d["govde"], d["kanat"], tuval, self.log))
-        AyarPopup("Roket Ortala", alanlar, baslat).open()
+
+        popup = AyarPopup("Roket Ortala", alanlar, baslat)
+        btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
+
+        def _roket_onizle(*a):
+            gif_yol = popup.degerler.get("gif")
+            if not gif_yol or not os.path.exists(gif_yol):
+                return self.log("Önizleme için önce bir GIF dosyası seçin!")
+            try:
+                tw, th = _tuval_oku(popup.widgetlar["boyut"].text)
+            except Exception:
+                return self.log("HATA: Geçersiz tuval boyutu!")
+
+            govde_rgb = popup.degerler.get("govde", (255, 255, 255))
+            kanat_rgb = popup.degerler.get("kanat", (255, 255, 255))
+
+            from PIL import Image as PILImg
+            gif_img = PILImg.open(gif_yol)
+            kareler_rgba = []
+            while True:
+                k_rgba = PILImg.new("RGBA", gif_img.size)
+                k_rgba.paste(gif_img.convert("RGBA"))
+                bgra = motor.cv2.cvtColor(np.array(k_rgba), motor.cv2.COLOR_RGBA2BGRA)
+                merkez = motor.roket_merkezini_bul(bgra, govde_rgb, kanat_rgb)
+                if merkez:
+                    dx = (tw // 2) - merkez[0]
+                    dy = (th // 2) - merkez[1]
+                    M = np.float32([[1, 0, dx], [0, 1, dy]])
+                    tuval_bgra = motor.cv2.warpAffine(bgra, M, (tw, th), flags=motor.cv2.INTER_LINEAR, borderMode=motor.cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+                else:
+                    tuval_bgra = bgra
+
+                if max(tuval_bgra.shape[:2]) > 512:
+                    olcek = 512.0 / float(max(tuval_bgra.shape[:2]))
+                    tuval_bgra = motor.cv2.resize(tuval_bgra, (max(16, int(tuval_bgra.shape[1] * olcek)), max(16, int(tuval_bgra.shape[0] * olcek))), interpolation=motor.cv2.INTER_AREA)
+
+                rgba = motor.cv2.cvtColor(tuval_bgra, motor.cv2.COLOR_BGRA2RGBA)
+                rgba = motor.cv2.flip(rgba, 0)
+                kareler_rgba.append(rgba)
+                try:
+                    gif_img.seek(gif_img.tell() + 1)
+                except EOFError:
+                    break
+
+            if kareler_rgba:
+                AnimasyonOnizlemePopup(kareler_rgba, baslangic_ms=100).open()
+
+        btn_onizle.bind(on_release=_roket_onizle)
+        popup.alt_cubuk.add_widget(btn_onizle)
+        popup.open()
 
     def menu_6_dondur(self):
         alanlar = [
@@ -946,7 +1228,28 @@ class MedyaStudyosuApp(App):
         def baslat(d):
             if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
             self.arka_planda_calistir(lambda: motor.toplu_dondur_ve_aynala(d["klasor"], d["yon"][0], self.log))
-        AyarPopup("Döndür / Aynala", alanlar, baslat).open()
+
+        popup = AyarPopup("Döndür / Aynala", alanlar, baslat)
+        btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
+
+        def _dondur_onizle(*a):
+            klasor = popup.degerler.get("klasor")
+            if not klasor: return self.log("Önizleme için önce bir klasör seçin!")
+            kod = popup.widgetlar["yon"].text[0]
+
+            def _islem(img):
+                if kod == "1": img = motor.cv2.rotate(img, motor.cv2.ROTATE_90_COUNTERCLOCKWISE)
+                elif kod == "2": img = motor.cv2.rotate(img, motor.cv2.ROTATE_90_CLOCKWISE)
+                elif kod == "3": img = motor.cv2.rotate(img, motor.cv2.ROTATE_180)
+                elif kod == "4": img = motor.cv2.flip(img, 1)
+                elif kod == "5": img = motor.cv2.flip(img, 0)
+                return img, f"({popup.widgetlar['yon'].text})"
+
+            TekResimOnizlemePopup("Döndürme & Aynalama Önizleme", klasor, _islem).open()
+
+        btn_onizle.bind(on_release=_dondur_onizle)
+        popup.alt_cubuk.add_widget(btn_onizle)
+        popup.open()
 
     def menu_7_maske(self):
         alanlar = [
@@ -956,7 +1259,32 @@ class MedyaStudyosuApp(App):
         def baslat(d):
             if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
             self.arka_planda_calistir(lambda: motor.maske_ve_duz_renk_uret(d["klasor"], d["renk"], self.log))
-        AyarPopup("Maske & Düz Renk", alanlar, baslat).open()
+
+        popup = AyarPopup("Maske & Düz Renk", alanlar, baslat)
+        btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
+
+        def _maske_onizle(*a):
+            klasor = popup.degerler.get("klasor")
+            if not klasor: return self.log("Önizleme için önce bir klasör seçin!")
+            r, g, b = popup.degerler.get("renk", (255, 255, 255))
+
+            def _islem(img):
+                bgr, alpha = img[:, :, :3], img[:, :, 3]
+                _, maske = motor.cv2.threshold(alpha, 1, 255, motor.cv2.THRESH_BINARY)
+                b_arka = np.zeros_like(bgr, dtype=np.uint8)
+                b_arka[:] = [b, g, r]
+                maske_3k = motor.cv2.merge([maske, maske, maske])
+                duz_bgr = np.where(maske_3k == 255, bgr, b_arka)
+                duz_bgra = motor.cv2.cvtColor(duz_bgr, motor.cv2.COLOR_BGR2BGRA)
+                maske_bgra = motor.cv2.cvtColor(maske, motor.cv2.COLOR_GRAY2BGRA)
+                yan_yana = np.hstack([duz_bgra, maske_bgra])
+                return yan_yana, "(Sol: Düz Renk | Sağ: Maske)"
+
+            TekResimOnizlemePopup("Maske & Düz Arka Plan Önizleme", klasor, _islem).open()
+
+        btn_onizle.bind(on_release=_maske_onizle)
+        popup.alt_cubuk.add_widget(btn_onizle)
+        popup.open()
 
     def menu_8_boyut(self):
         alanlar = [
@@ -985,11 +1313,58 @@ class MedyaStudyosuApp(App):
             {"id": "ms", "tip": "metin", "etiket": "Hız (ms):", "varsayilan": "100"},
             {"id": "dongu", "tip": "secim", "etiket": "Döngü:", "secenekler": ["Evet", "Hayır"]},
         ]
+
         def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
+            if not d["klasor"]:
+                return self.log("HATA: Klasör seçilmedi!")
             hiz_ms = max(10, guvenli_int(d["ms"], 100))
-            self.arka_planda_calistir(lambda: motor.toplu_resimden_gif_uret(d["klasor"], d["ad"], hiz_ms, d["dongu"] == "Evet", self.log))
-        AyarPopup("GIF Üret", alanlar, baslat).open()
+            self.arka_planda_calistir(
+                lambda: motor.toplu_resimden_gif_uret(d["klasor"], d["ad"], hiz_ms, d["dongu"] == "Evet", self.log)
+            )
+
+        popup = AyarPopup("GIF Üret", alanlar, baslat)
+        btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
+
+        def _gif_onizle(*a):
+            klasor = popup.degerler.get("klasor")
+            if not klasor or not os.path.exists(klasor):
+                return self.log("Önizleme için önce bir klasör seçin!")
+
+            dosyalar = [f for f in os.listdir(klasor) if f.lower().endswith(motor.DESTEKLENEN_RESIMLER)]
+            if not dosyalar:
+                return self.log("UYARI: Klasörde önizlenecek resim bulunamadı!")
+
+            dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in __import__("re").split(r"(\d+)", m)])
+            hiz_ms = max(10, guvenli_int(popup.widgetlar["ms"].text, 100))
+
+            kareler_rgba = []
+            for d_adi in dosyalar:
+                yol = os.path.join(klasor, d_adi)
+                img = motor.cv2_oku_guvenli(yol, motor.cv2.IMREAD_UNCHANGED)
+                if img is None:
+                    continue
+                if img.ndim == 2:
+                    img = motor.cv2.cvtColor(img, motor.cv2.COLOR_GRAY2BGRA)
+                elif img.ndim == 3 and img.shape[2] == 3:
+                    img = motor.cv2.cvtColor(img, motor.cv2.COLOR_BGR2BGRA)
+
+                h, w = img.shape[:2]
+                if max(h, w) > 512:
+                    olcek = 512.0 / float(max(h, w))
+                    img = motor.cv2.resize(img, (max(16, int(w * olcek)), max(16, int(h * olcek))), interpolation=motor.cv2.INTER_AREA)
+
+                rgba = motor.cv2.cvtColor(img, motor.cv2.COLOR_BGRA2RGBA)
+                rgba = motor.cv2.flip(rgba, 0)
+                kareler_rgba.append(rgba)
+
+            if kareler_rgba:
+                AnimasyonOnizlemePopup(kareler_rgba, baslangic_ms=hiz_ms).open()
+            else:
+                self.log("Önizleme kareleri okunamadı.")
+
+        btn_onizle.bind(on_release=_gif_onizle)
+        popup.alt_cubuk.add_widget(btn_onizle)
+        popup.open()
 
     def menu_10_kanvas(self):
         alanlar = [
@@ -1000,23 +1375,59 @@ class MedyaStudyosuApp(App):
             {"id": "renk", "tip": "renk", "etiket": "Renk:"},
             {"id": "cikti", "tip": "metin", "etiket": "Çıktı Adı:", "varsayilan": "Genisletilmis_Kanvas"},
         ]
+        def _parametre_coz(boyut_str, hiza_str, dolgu_str, renk_rgb):
+            parcalar = [int(x.strip()) for x in boyut_str.split(",")]
+            if len(parcalar) != 2 or parcalar[0] <= 0 or parcalar[1] <= 0:
+                raise ValueError
+            hw, hh = parcalar[0], parcalar[1]
+            hiza = int(hiza_str[0])
+            dtip = "uzat" if "Uzat" in dolgu_str else ("yansit" if "Yansıt" in dolgu_str else "sabit")
+            r, g, b = renk_rgb
+            bgra = (b, g, r, 255) if dolgu_str == "Düz Renk" else (0, 0, 0, 0)
+            return hw, hh, hiza, dtip, bgra
+
         def baslat(d):
             if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
             try:
-                parcalar = [int(x.strip()) for x in d["boyut"].split(",")]
-                if len(parcalar) != 2 or parcalar[0] <= 0 or parcalar[1] <= 0:
-                    raise ValueError
-                hw, hh = parcalar[0], parcalar[1]
+                hw, hh, hiza, dtip, bgra = _parametre_coz(d["boyut"], d["hiza"], d["dolgu"], d["renk"])
             except Exception:
                 return self.log("HATA: Boyut 'Genişlik,Yükseklik' formatında olmalıdır (Örn: 1080,1920)!")
 
-            hiza = int(d["hiza"][0])
-            dtip = "uzat" if "Uzat" in d["dolgu"] else ("yansit" if "Yansıt" in d["dolgu"] else "sabit")
-            r, g, b = d["renk"]
-            bgra = (b, g, r, 255) if d["dolgu"] == "Düz Renk" else (0, 0, 0, 0)
             cikis = os.path.join(d["klasor"], d["cikti"] or "Genisletilmis_Kanvas")
             self.arka_planda_calistir(lambda: motor.tuval_boyutunu_genislet_gelismis(d["klasor"], cikis, "hedef_boyut", None, hw, hh, hiza, dtip, bgra, self.log))
-        AyarPopup("Kanvas Genişlet", alanlar, baslat).open()
+
+        popup = AyarPopup("Kanvas Genişlet", alanlar, baslat)
+        btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
+
+        def _kanvas_onizle(*a):
+            klasor = popup.degerler.get("klasor")
+            if not klasor: return self.log("Önizleme için önce bir klasör seçin!")
+            try:
+                hw, hh, hiza, dtip, bgra = _parametre_coz(
+                    popup.widgetlar["boyut"].text,
+                    popup.widgetlar["hiza"].text,
+                    popup.widgetlar["dolgu"].text,
+                    popup.degerler.get("renk", (255, 255, 255))
+                )
+            except Exception:
+                return self.log("HATA: Geçersiz boyut formatı! (Örn: 1080,1920)")
+
+            def _islem(img):
+                h, w = img.shape[:2]
+                fw, fh = max(0, hw - w), max(0, hh - h)
+                sol = 0 if hiza in (1, 4, 7) else (fw // 2 if hiza in (2, 5, 8) else fw)
+                sag = fw - sol
+                ust = 0 if hiza in (1, 2, 3) else (fh // 2 if hiza in (4, 5, 6) else fh)
+                alt = fh - ust
+                b_type = motor.cv2.BORDER_REPLICATE if dtip == "uzat" else (motor.cv2.BORDER_REFLECT_101 if dtip == "yansit" else motor.cv2.BORDER_CONSTANT)
+                genis = motor.cv2.copyMakeBorder(img, ust, alt, sol, sag, borderType=b_type, value=bgra)
+                return genis, f"({popup.widgetlar['hiza'].text})"
+
+            TekResimOnizlemePopup("Kanvas Genişletme Önizleme", klasor, _islem).open()
+
+        btn_onizle.bind(on_release=_kanvas_onizle)
+        popup.alt_cubuk.add_widget(btn_onizle)
+        popup.open()
 
     def menu_11_renk(self):
         RenkSeciciPopup(
@@ -1220,7 +1631,9 @@ class MedyaStudyosuApp(App):
         DosyaSeciciPopup(
             secim_modu="dosya",
             filtre=["*.mp4", "*.avi", "*.mov", "*.mkv", "*.webm"],
-            on_secim=lambda yol: VideoDuzenlePopup(yol, log_cb=self.log).open()
+            on_secim=lambda yol: VideoDuzenlePopup(
+                yol, log_cb=self.log, arka_plan_cb=self.arka_planda_calistir
+            ).open()
         ).open()
 
 if __name__ == "__main__":

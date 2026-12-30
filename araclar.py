@@ -2545,12 +2545,13 @@ class AkilliIsaretlemePopup(Popup):
 
 class VideoDuzenlePopup(Popup):
     """Android ve masaüstü uyumlu görsel önizlemeli video kesme, kırpma, döndürme ve ekleme penceresi."""
-    def __init__(self, video_yolu, log_cb=print, **kwargs):
+    def __init__(self, video_yolu, log_cb=print, arka_plan_cb=None, **kwargs):
         super().__init__(**kwargs)
         self.title = "Video Düzenleme Stüdyosu"
         self.size_hint = (0.98, 0.96)
         self.video_yolu = video_yolu
         self.log_cb = log_cb
+        self.arka_plan_cb = arka_plan_cb
         self.ek_video_yolu = None
         self.dondur_kod = "0"
         self.dondur_secenekleri = [
@@ -2610,7 +2611,7 @@ class VideoDuzenlePopup(Popup):
         ana.add_widget(kes_bar)
 
         # 2. Kırpma (Üst, Alt, Sol, Sağ px)
-        kirp_bar = BoxLayout(size_hint_y=None, height="34dp", spacing=3)
+        kirp_bar = BoxLayout(size_hint_y=None, height="30dp", spacing=3)
         kirp_bar.add_widget(Label(text="Kırp:", size_hint_x=0.14, font_size="11sp", bold=True))
         self.inp_ust = TextInput(hint_text="Üst", text="0", multiline=False, input_filter="int", size_hint_x=0.21)
         self.inp_alt = TextInput(hint_text="Alt", text="0", multiline=False, input_filter="int", size_hint_x=0.21)
@@ -2622,20 +2623,63 @@ class VideoDuzenlePopup(Popup):
             kirp_bar.add_widget(ti)
         ana.add_widget(kirp_bar)
 
-        # 3. Döndürme ve Video Ekleme
-        arac_bar = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
-        self.btn_dondur = Button(text="Döndürme: Yok", size_hint_x=0.48, font_size="11.5sp", background_color=(0.35, 0.28, 0.55, 1))
-        self.btn_ekle = Button(text="+ Video Ekle (Birleştir)", size_hint_x=0.52, font_size="11.5sp", background_color=(0.20, 0.48, 0.72, 1))
+        # 3. Boyutlandırma (Genişlik x Yükseklik px + Hazır Kısayollar)
+        boyut_bar = BoxLayout(size_hint_y=None, height="30dp", spacing=3)
+        boyut_bar.add_widget(Label(text="Boyut:", size_hint_x=0.14, font_size="10.5sp", bold=True))
+        self.inp_genislik = TextInput(hint_text=f"G({self.orig_w})", text="", multiline=False, input_filter="int", size_hint_x=0.20)
+        self.inp_yukseklik = TextInput(hint_text=f"Y({self.orig_h})", text="", multiline=False, input_filter="int", size_hint_x=0.20)
+
+        btn_720 = Button(text="720p", size_hint_x=0.12, font_size="10sp", background_color=(0.24, 0.42, 0.58, 1))
+        btn_1080 = Button(text="1080p", size_hint_x=0.13, font_size="10sp", background_color=(0.24, 0.42, 0.58, 1))
+        btn_kare = Button(text="1:1", size_hint_x=0.10, font_size="10sp", background_color=(0.32, 0.38, 0.55, 1))
+        btn_oto = Button(text="Oto", size_hint_x=0.11, font_size="10sp", background_color=(0.40, 0.35, 0.35, 1))
+
+        def _hazir_boyut_ayarla(mod):
+            if mod == "oto":
+                self.inp_genislik.text = ""
+                self.inp_yukseklik.text = ""
+            elif mod == "kare":
+                kenar = min(self.orig_w, self.orig_h, 1080)
+                self.inp_genislik.text = str(kenar)
+                self.inp_yukseklik.text = str(kenar)
+            elif mod in (720, 1080):
+                # Dikey videoysa genişliği, yatay videoysa yüksekliği sabitler (diğeri orantılı hesaplanır)
+                if self.orig_h > self.orig_w:
+                    self.inp_genislik.text = str(mod)
+                    self.inp_yukseklik.text = ""
+                else:
+                    self.inp_genislik.text = ""
+                    self.inp_yukseklik.text = str(mod)
+
+        btn_720.bind(on_release=lambda *a: _hazir_boyut_ayarla(720))
+        btn_1080.bind(on_release=lambda *a: _hazir_boyut_ayarla(1080))
+        btn_kare.bind(on_release=lambda *a: _hazir_boyut_ayarla("kare"))
+        btn_oto.bind(on_release=lambda *a: _hazir_boyut_ayarla("oto"))
+
+        boyut_bar.add_widget(self.inp_genislik)
+        boyut_bar.add_widget(self.inp_yukseklik)
+        boyut_bar.add_widget(btn_720)
+        boyut_bar.add_widget(btn_1080)
+        boyut_bar.add_widget(btn_kare)
+        boyut_bar.add_widget(btn_oto)
+        ana.add_widget(boyut_bar)
+
+        # 4. Döndürme, FPS ve Video Ekleme
+        arac_bar = BoxLayout(size_hint_y=None, height="34dp", spacing=3)
+        self.btn_dondur = Button(text="Döndür: Yok", size_hint_x=0.35, font_size="10.5sp", background_color=(0.35, 0.28, 0.55, 1))
+        self.inp_fps = TextInput(hint_text=f"FPS({int(round(self.fps))})", text="", multiline=False, input_filter="float", size_hint_x=0.22)
+        self.btn_ekle = Button(text="+ Video Ekle", size_hint_x=0.43, font_size="10.5sp", background_color=(0.20, 0.48, 0.72, 1))
 
         self.btn_dondur.bind(on_release=self._dondur_degistir)
         self.btn_ekle.bind(on_release=self._ek_video_sec)
 
         arac_bar.add_widget(self.btn_dondur)
+        arac_bar.add_widget(self.inp_fps)
         arac_bar.add_widget(self.btn_ekle)
         ana.add_widget(arac_bar)
 
-        # 4. Alt Çubuk
-        alt = BoxLayout(size_hint_y=None, height="42dp", spacing=6)
+        # 5. Alt Çubuk
+        alt = BoxLayout(size_hint_y=None, height="38dp", spacing=6)
         btn_iptal = Button(text="İptal", size_hint_x=0.32, background_color=(0.65, 0.22, 0.22, 1))
         btn_kaydet = Button(text="VİDEOYU KAYDET", size_hint_x=0.68, bold=True, background_color=(0.15, 0.65, 0.32, 1))
 
@@ -2720,6 +2764,9 @@ class VideoDuzenlePopup(Popup):
             alt = int(self.inp_alt.text or 0)
             sol = int(self.inp_sol.text or 0)
             sag = int(self.inp_sag.text or 0)
+            hedef_w = int(self.inp_genislik.text) if self.inp_genislik.text.strip() else 0
+            hedef_h = int(self.inp_yukseklik.text) if self.inp_yukseklik.text.strip() else 0
+            hedef_fps = float(self.inp_fps.text) if self.inp_fps.text.strip() else 0.0
         except ValueError:
             self.bilgi_lbl.text = "HATA: Geçersiz sayısal değer!"
             return
@@ -2735,7 +2782,13 @@ class VideoDuzenlePopup(Popup):
                 kirp_ust=u, kirp_alt=alt, kirp_sol=sol, kirp_sag=sag,
                 dondur_secenek=self.dondur_kod,
                 ek_video_yolu=self.ek_video_yolu,
+                yeni_genislik=hedef_w,
+                yeni_yukseklik=hedef_h,
+                yeni_fps=hedef_fps,
                 log_cb=self.log_cb
             )
 
-        threading.Thread(target=_islem, daemon=True).start()
+        if self.arka_plan_cb:
+            self.arka_plan_cb(_islem)
+        else:
+            threading.Thread(target=_islem, daemon=True).start()
