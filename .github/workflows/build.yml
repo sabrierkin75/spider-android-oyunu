@@ -1,0 +1,75 @@
+name: Build MLKit AI APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Depoyu İndir (Checkout)
+        uses: actions/checkout@v4
+
+      - name: Python 3.10 Kurulumu
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Sistem Bağımlılıklarını Kur
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            python3-pip \
+            build-essential \
+            git \
+            python3-dev \
+            ffmpeg \
+            libsdl2-dev \
+            libsdl2-image-dev \
+            libsdl2-mixer-dev \
+            libsdl2-ttf-dev \
+            libportmidi-dev \
+            libswscale-dev \
+            libavformat-dev \
+            libavcodec-dev \
+            zlib1g-dev \
+            libgstreamer1.0 \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            libltdl-dev \
+            libffi-dev \
+            libssl-dev \
+            autoconf \
+            automake \
+            libtool \
+            pkg-config \
+            cmake \
+            unzip \
+            zip \
+            openjdk-17-jdk \
+            ccache
+
+      - name: Buildozer ve Cython Kur
+        run: |
+          pip install --upgrade pip wheel setuptools
+          pip install buildozer cython==0.29.36
+
+      - name: Buildozer Önbelleği (Cache)
+        uses: actions/cache@v4
+        with:
+          path: .buildozer
+          key: ${{ runner.os }}-buildozer-mlkit-${{ hashFiles('buildozer.spec') }}
+
+      - name: APK Derle (Buildozer Android Debug)
+        run: |
+          yes | buildozer -v android debug
+
+      - name: Üretilen APK Dosyasını Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: MLKit-AI-Test-APK
+          path: bin/*.apk
+          if-no-files-found: error
