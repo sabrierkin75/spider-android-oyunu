@@ -17,7 +17,11 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 
 import motor
-from araclar import android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup, CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup, SeffafBoyamaPopup, AkilliIsaretlemePopup, VideoDuzenlePopup
+from araclar import (
+    android_izinlerini_iste, ekrani_acik_tut, DosyaSeciciPopup, RenkSeciciPopup,
+    CokluBolgeSeciciPopup, ManuelHizalamaPopup, SeffafSilgiPopup, SeffafBoyamaPopup,
+    AkilliIsaretlemePopup, VideoDuzenlePopup
+)
 
 def guvenli_int(deger, varsayilan=0):
     try:
@@ -38,7 +42,7 @@ def sigan_etiket(metin, oran=0.45, hiza="left", kalin=False):
     return lbl
 
 class CiktiOnizlemePopup(Popup):
-    """Klasördeki tüm kareler arasında gezer, aynı anda ofsetli ok+çember ve üst köşe 4x zoom ile tamir yapar."""
+    """Klasördeki tüm kareler veya tek dosya üzerinde ofsetli ok+çember ve 4x zoom ile tamir yapar."""
     def __init__(self, klasor_yolu, canli_isleyici=None, cikti_klasoru=None, **kwargs):
         super().__init__(**kwargs)
         self.title = "Çıktı Önizleme & Hassas Zoom Tamir"
@@ -48,10 +52,16 @@ class CiktiOnizlemePopup(Popup):
         self.cikti_klasoru = cikti_klasoru
 
         uzantilar = motor.DESTEKLENEN_RESIMLER if canli_isleyici else (".png",)
-        self.dosyalar = sorted(
-            [os.path.join(klasor_yolu, f) for f in os.listdir(klasor_yolu) if f.lower().endswith(uzantilar)],
-            key=lambda m: [int(c) if c.isdigit() else c.lower() for c in __import__("re").split(r"(\d+)", os.path.basename(m))]
-        ) if os.path.exists(klasor_yolu) else []
+        if os.path.isfile(klasor_yolu):
+            self.dosyalar = [klasor_yolu]
+        elif os.path.exists(klasor_yolu):
+            self.dosyalar = sorted(
+                [os.path.join(klasor_yolu, f) for f in os.listdir(klasor_yolu) if f.lower().endswith(uzantilar)],
+                key=lambda m: [int(c) if c.isdigit() else c.lower() for c in __import__("re").split(r"(\d+)", os.path.basename(m))]
+            )
+        else:
+            self.dosyalar = []
+
         self.indeks = 0
         self.firca_modu = "tamir"
         self.firca_yaricap = 14
@@ -70,7 +80,6 @@ class CiktiOnizlemePopup(Popup):
         self.bilgi_lbl = Label(text="", size_hint_y=None, height="24dp", bold=True, font_size="12sp")
         ana.add_widget(self.bilgi_lbl)
 
-        # Önizleme ve Büyüteç Katmanı
         self.onizleme_alani = FloatLayout(size_hint_y=1)
         with self.onizleme_alani.canvas.before:
             self.zemin_renk = Color(1, 1, 1, 1)
@@ -88,7 +97,6 @@ class CiktiOnizlemePopup(Popup):
         )
         self.onizleme_alani.add_widget(self.img_widget)
 
-        # Ofsetli Ok + Hedef Çemberi (Canvas.after)
         with self.img_widget.canvas.after:
             self.imlec_renk = Color(0.2, 1.0, 0.4, 0.0)
             self.hedef_cember = Line(circle=(0, 0, self.firca_yaricap), width=2.0)
@@ -96,7 +104,6 @@ class CiktiOnizlemePopup(Popup):
             self.ok_uc1 = Line(points=[0, 0, 0, 0], width=2.2)
             self.ok_uc2 = Line(points=[0, 0, 0, 0], width=2.2)
 
-        # Üst Köşe Canlı Zoom Kutusu
         self.buyutec_kutusu = BoxLayout(
             size_hint=(None, None), size=("136dp", "136dp"),
             pos_hint={"right": 0.98, "top": 0.98}, opacity=0.0
@@ -114,7 +121,6 @@ class CiktiOnizlemePopup(Popup):
         self.onizleme_alani.add_widget(self.buyutec_kutusu)
         ana.add_widget(self.onizleme_alani)
 
-        # 1. Araç Çubuğu: Tamir, Sil, Boyut (- / +)
         arac_cubugu1 = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
         self.btn_tamir = Button(text="Tamir", background_color=(0.15, 0.65, 0.35, 1), bold=True, font_size="12sp", size_hint_x=0.28)
         self.btn_sil = Button(text="Sil", background_color=(0.35, 0.35, 0.40, 1), font_size="12sp", size_hint_x=0.22)
@@ -134,7 +140,6 @@ class CiktiOnizlemePopup(Popup):
         arac_cubugu1.add_widget(btn_buyut)
         ana.add_widget(arac_cubugu1)
 
-        # 2. Araç Çubuğu: Geri Al, Zemin Değiştir, Kaydet
         arac_cubugu2 = BoxLayout(size_hint_y=None, height="38dp", spacing=4)
         self.btn_geri_al = Button(text="Geri Al (0)", background_color=(0.45, 0.35, 0.60, 1), font_size="12sp")
         self.btn_zemin = Button(text="Zemin: Dama", background_color=(0.25, 0.45, 0.50, 1), font_size="12sp")
@@ -149,7 +154,6 @@ class CiktiOnizlemePopup(Popup):
         arac_cubugu2.add_widget(btn_kaydet)
         ana.add_widget(arac_cubugu2)
 
-        # 3. Gezinme Çubuğu
         alt = BoxLayout(size_hint_y=None, height="40dp", spacing=4)
         btn_geri10 = Button(text="<< 10", background_color=(0.20, 0.32, 0.52, 1))
         btn_geri = Button(text="< Önceki", background_color=(0.25, 0.40, 0.65, 1))
@@ -352,7 +356,6 @@ class CiktiOnizlemePopup(Popup):
         tex = Texture.create(size=(boyut, boyut), colorfmt="rgb")
         tex.blit_buffer(rgb.tobytes(), colorfmt="rgb", bufferfmt="ubyte")
         self.buyutec_img.texture = tex
-
     def _dokunma_basladi(self, inst, touch):
         if inst.collide_point(*touch.pos) and self.aktif_bgra is not None:
             self.gecmis.append(self.aktif_bgra.copy())
@@ -478,7 +481,7 @@ class AyarPopup(Popup):
                 self.widgetlar[anahtar] = sp
                 satir.add_widget(sp)
 
-            elif tip == "klasor" or tip == "dosya":
+            elif tip in ("klasor", "dosya", "klasor_veya_dosya"):
                 self.degerler[anahtar] = None
                 btn = Button(text="Seç (Dokun)", background_color=(0.25, 0.45, 0.7, 1))
                 btn.bind(size=lambda inst, val: setattr(inst, "text_size", (val[0] - 10, None)))
@@ -534,6 +537,8 @@ class AyarPopup(Popup):
             bilgi = motor.video_bilgisi_al(yol)
             if bilgi:
                 ad = f"{ad} ({bilgi})"
+        elif os.path.isfile(yol):
+            ad = f"[Dosya] {ad}"
         buton.text = ad
 
     def _renk_secildi(self, anahtar, buton, rgb):
@@ -626,6 +631,13 @@ class AnimasyonOnizlemePopup(Popup):
             sure, _ = self.hiz_secenekleri[self.hiz_idx]
         self._ev = Clock.schedule_interval(self._sonraki_kare, sure)
 
+    def _sonraki_kare(self, dt):
+        if not self.dokular:
+            return
+        self.indeks = (self.indeks + 1) % len(self.dokular)
+        self.img_widget.texture = self.dokular[self.indeks]
+        self.bilgi_lbl.text = f"Kare: {self.indeks + 1} / {len(self.dokular)}"
+
     def _hiz_degistir(self, *a):
         if self.ozel_sure is not None:
             self.ozel_sure = None
@@ -636,29 +648,27 @@ class AnimasyonOnizlemePopup(Popup):
         self.btn_hiz.text = f"Hız: {ad}"
         self._oynatmayi_baslat()
 
-    def _sonraki_kare(self, dt):
-        if not self.dokular:
-            return
-        self.indeks = (self.indeks + 1) % len(self.dokular)
-        self.img_widget.texture = self.dokular[self.indeks]
-        self.bilgi_lbl.text = f"Kare: {self.indeks + 1} / {len(self.dokular)}"
-
     def on_dismiss(self):
         if self._ev:
             self._ev.cancel()
         super().on_dismiss()
 
 class TekResimOnizlemePopup(Popup):
-    """Menü 2, 6, 7 ve 10 için klasördeki görseller üzerinde canlı işlem önizlemesi sunar."""
+    """Menü 2, 6, 7 ve 10 için klasördeki görseller veya tek dosya üzerinde canlı işlem önizlemesi sunar."""
     def __init__(self, baslik, klasor_yolu, islem_fn, **kwargs):
         super().__init__(**kwargs)
         self.title = baslik
         self.size_hint = (0.94, 0.86)
         self.islem_fn = islem_fn
-        self.dosyalar = sorted(
-            [os.path.join(klasor_yolu, f) for f in os.listdir(klasor_yolu) if f.lower().endswith(motor.DESTEKLENEN_RESIMLER)],
-            key=lambda m: [int(c) if c.isdigit() else c.lower() for c in __import__("re").split(r"(\d+)", os.path.basename(m))]
-        ) if os.path.exists(klasor_yolu) else []
+        if os.path.isfile(klasor_yolu):
+            self.dosyalar = [klasor_yolu]
+        elif os.path.exists(klasor_yolu):
+            self.dosyalar = sorted(
+                [os.path.join(klasor_yolu, f) for f in os.listdir(klasor_yolu) if f.lower().endswith(motor.DESTEKLENEN_RESIMLER)],
+                key=lambda m: [int(c) if c.isdigit() else c.lower() for c in __import__("re").split(r"(\d+)", os.path.basename(m))]
+            )
+        else:
+            self.dosyalar = []
         self.indeks = 0
 
         ana = BoxLayout(orientation="vertical", spacing=6, padding=6)
@@ -691,7 +701,6 @@ class TekResimOnizlemePopup(Popup):
 
         self.content = ana
         self._goster()
-
     def _dama_guncelle(self, inst, val):
         self.dama_rect.pos = inst.pos
         self.dama_rect.size = inst.size
@@ -817,7 +826,7 @@ class MedyaStudyosuApp(App):
 
         menuler = [
             (" • 1. Arka Planı Şeffaf Yap", self.menu_1_seffaf),
-            (" • 2. Kenar Kırpma (Toplu)", self.menu_2_kirp),
+            (" • 2. Kenar Kırpma (Tek / Toplu)", self.menu_2_kirp),
             (" • 3. Dosya Adından Metin Sil", self.menu_3_isim),
             (" • 4. GIF -> PNG Karelerine Ayır", self.menu_4_gif_ayir),
             (" • 5. GIF Roket Odakla / Ortala", self.menu_5_roket),
@@ -832,7 +841,8 @@ class MedyaStudyosuApp(App):
             (" • 14. Manuel Kare Hizalayıcı (Sanal Izgara)", self.menu_14_manuel_hizala),
             (" • 15. Şeffaf Resim Kalıntı Silgisi (Manuel)", self.menu_15_seffaf_silgi),
             (" • 16. Şeffaf Alan Boyama & Damlalık", self.menu_16_seffaf_boyama),
-            (" • 17. Video Düzenle (Kes/Kırp/Döndür/Ekle)", self.menu_17_video_duzenle),        ]
+            (" • 17. Video Düzenle (Kes/Kırp/Boyut/Döndür)", self.menu_17_video_duzenle),
+        ]
 
         buton_renkleri = [
             (0.18, 0.28, 0.38, 1),
@@ -878,7 +888,6 @@ class MedyaStudyosuApp(App):
         ana.add_widget(self.scroll_log)
 
         return ana
-
     def _geri_tusu_yakala(self, window, key, *args):
         if key == 27:
             for widget in Window.children:
@@ -958,7 +967,7 @@ class MedyaStudyosuApp(App):
 
     def menu_1_seffaf(self):
         alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
+            {"id": "klasor", "tip": "klasor_veya_dosya", "etiket": "Klasör/Dosya:", "filtre": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]},
             {"id": "yontem", "tip": "secim", "etiket": "Yöntem:", "secenekler": [
                 "1-Dış Arka Plan",
                 "2-Tüm Renkler",
@@ -982,16 +991,21 @@ class MedyaStudyosuApp(App):
 
         def baslat(d):
             if not d.get("klasor"):
-                return self.log("HATA: Klasör seçilmedi!")
+                return self.log("HATA: Klasör veya dosya seçilmedi!")
             try:
-                kayit = os.path.join(d["klasor"], d["cikti"] or "Seffaf_Sonuclar")
+                secilen = d["klasor"]
+                ana_dizin = os.path.dirname(secilen) if os.path.isfile(secilen) else secilen
+                kayit = os.path.join(ana_dizin, d["cikti"] or "Seffaf_Sonuclar")
                 os.makedirs(kayit, exist_ok=True)
-                resimler = sorted([f for f in os.listdir(d["klasor"]) if f.lower().endswith(motor.DESTEKLENEN_RESIMLER)])
+                if os.path.isfile(secilen):
+                    resimler = [os.path.basename(secilen)]
+                else:
+                    resimler = sorted([f for f in os.listdir(secilen) if f.lower().endswith(motor.DESTEKLENEN_RESIMLER)])
             except Exception as e:
                 return self.log(f"KLASÖR HATASI: {e}")
 
             if not resimler:
-                return self.log("UYARI: Seçilen klasörde uygun resim bulunamadı!")
+                return self.log("UYARI: Seçilen konumda uygun resim bulunamadı!")
 
             tol = guvenli_int(d["tol"], 35)
             yum = guvenli_int(d.get("yumusatma", "45"), 45)
@@ -1005,7 +1019,7 @@ class MedyaStudyosuApp(App):
                         self.log(f" — Korundu (Tamirli mevcut): {ad_kok}_tamirli.png")
                         continue
 
-                    yol = os.path.join(d["klasor"], f)
+                    yol = os.path.join(ana_dizin, f)
                     if d["yontem"].startswith("4"):
                         motor.resim_parlayan_nesne_seffaf_yap(
                             yol, kayit, esik=tol, yumusatma=yum, log_cb=self.log, tiras_px=tiras_px
@@ -1023,19 +1037,19 @@ class MedyaStudyosuApp(App):
 
         popup = AyarPopup("Arka Plan Şeffaflaştır", alanlar, baslat)
 
-        # AyarPopup alt buton çubuğuna "Önizle" butonunu ekle
         btn_onizle = Button(text="Önizle", background_color=(0.2, 0.45, 0.7, 1))
         def _manuel_onizle(*a):
-            klasor = popup.degerler.get("klasor")
-            if not klasor:
-                return self.log("Önizleme için önce bir klasör seçin!")
+            secilen = popup.degerler.get("klasor")
+            if not secilen:
+                return self.log("Önizleme için önce bir klasör veya dosya seçin!")
 
+            ana_dizin = os.path.dirname(secilen) if os.path.isfile(secilen) else secilen
             yontem = popup.widgetlar["yontem"].text
             tol = guvenli_int(popup.widgetlar["tol"].text, 35)
             yum = guvenli_int(popup.widgetlar["yumusatma"].text, 45)
             tiras_px = guvenli_int(popup.widgetlar["tiras"].text, 1)
             renk = popup.degerler.get("renk", (255, 255, 255))
-            onizleme_klasoru = os.path.join(klasor, "_Onizleme_Gecici")
+            onizleme_klasoru = os.path.join(ana_dizin, "_Onizleme_Gecici")
             os.makedirs(onizleme_klasoru, exist_ok=True)
 
             def tek_kare_isle(resim_yolu):
@@ -1054,7 +1068,7 @@ class MedyaStudyosuApp(App):
                     return os.path.join(onizleme_klasoru, f"{ad}_seffaf.png")
 
             try:
-                CiktiOnizlemePopup(klasor, canli_isleyici=tek_kare_isle).open()
+                CiktiOnizlemePopup(secilen, canli_isleyici=tek_kare_isle).open()
             except Exception as err:
                 self.log(f"ÖNİZLEME HATASI: {err}")
 
@@ -1063,13 +1077,14 @@ class MedyaStudyosuApp(App):
 
         btn_isaretle = Button(text="İşaretle", background_color=(0.85, 0.45, 0.12, 1), bold=True)
         def _isaretle_ekrani_ac(*a):
-            klasor = popup.degerler.get("klasor")
-            if not klasor:
-                return self.log("İşaretleme için önce bir klasör seçin!")
+            secilen = popup.degerler.get("klasor")
+            if not secilen:
+                return self.log("İşaretleme için önce bir klasör veya dosya seçin!")
+            ana_dizin = os.path.dirname(secilen) if os.path.isfile(secilen) else secilen
             cikti_adi = popup.widgetlar["cikti"].text.strip() or "Seffaf_Sonuclar"
-            hedef_klasor = os.path.join(klasor, cikti_adi)
+            hedef_klasor = os.path.join(ana_dizin, cikti_adi)
             popup.dismiss()
-            AkilliIsaretlemePopup(klasor, cikti_klasoru=hedef_klasor, log_cb=self.log).open()
+            AkilliIsaretlemePopup(secilen, cikti_klasoru=hedef_klasor, log_cb=self.log).open()
 
         btn_isaretle.bind(on_release=_isaretle_ekrani_ac)
         popup.alt_cubuk.add_widget(btn_isaretle)
@@ -1078,28 +1093,30 @@ class MedyaStudyosuApp(App):
 
     def menu_2_kirp(self):
         alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
+            {"id": "klasor", "tip": "klasor_veya_dosya", "etiket": "Klasör/Dosya:", "filtre": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]},
             {"id": "ust", "tip": "metin", "etiket": "Üst (px):", "varsayilan": "0"},
             {"id": "alt", "tip": "metin", "etiket": "Alt (px):", "varsayilan": "0"},
             {"id": "sol", "tip": "metin", "etiket": "Sol (px):", "varsayilan": "0"},
             {"id": "sag", "tip": "metin", "etiket": "Sağ (px):", "varsayilan": "0"},
         ]
         def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
+            if not d["klasor"]: return self.log("HATA: Klasör veya dosya seçilmedi!")
+            secilen = d["klasor"]
+            ana_dizin = os.path.dirname(secilen) if os.path.isfile(secilen) else secilen
             miktar = {
                 1: guvenli_int(d["ust"], 0),
                 2: guvenli_int(d["alt"], 0),
                 3: guvenli_int(d["sol"], 0),
                 4: guvenli_int(d["sag"], 0)
             }
-            self.arka_planda_calistir(lambda: motor.dinamik_kareleri_kirp(d["klasor"], f"{d['klasor']}_kirpilmis", miktar, self.log))
+            self.arka_planda_calistir(lambda: motor.dinamik_kareleri_kirp(secilen, f"{ana_dizin}_kirpilmis", miktar, self.log))
 
         popup = AyarPopup("Kenar Kırpma", alanlar, baslat)
         btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
 
         def _kirp_onizle(*a):
-            klasor = popup.degerler.get("klasor")
-            if not klasor: return self.log("Önizleme için önce bir klasör seçin!")
+            secilen = popup.degerler.get("klasor")
+            if not secilen: return self.log("Önizleme için önce bir klasör veya dosya seçin!")
             u = max(0, guvenli_int(popup.widgetlar["ust"].text, 0))
             alt = max(0, guvenli_int(popup.widgetlar["alt"].text, 0))
             sol = max(0, guvenli_int(popup.widgetlar["sol"].text, 0))
@@ -1111,7 +1128,6 @@ class MedyaStudyosuApp(App):
                 if x2 <= sol or y2 <= u:
                     return img, "(HATA: Kırpma boyutu resimden büyük!)"
                 goster = img.copy()
-                # Kesilecek bölgeleri kırmızı yarı saydam boya ve kesim çerçevesini çiz
                 overlay = goster.copy()
                 overlay[:u, :] = (0, 0, 255, 220)
                 overlay[y2:, :] = (0, 0, 255, 220)
@@ -1121,7 +1137,7 @@ class MedyaStudyosuApp(App):
                 motor.cv2.rectangle(goster, (sol, u), (x2 - 1, y2 - 1), (0, 255, 100, 255), 2)
                 return goster, f"-> Yeni: {x2 - sol}x{y2 - u}"
 
-            TekResimOnizlemePopup("Kırpma Önizleme (Kırmızı Alan Kesilir)", klasor, _islem).open()
+            TekResimOnizlemePopup("Kırpma Önizleme (Kırmızı Alan Kesilir)", secilen, _islem).open()
 
         btn_onizle.bind(on_release=_kirp_onizle)
         popup.alt_cubuk.add_widget(btn_onizle)
@@ -1129,7 +1145,7 @@ class MedyaStudyosuApp(App):
 
     def menu_3_isim(self):
         alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
+            {"id": "klasor", "tip": "klasor_veya_dosya", "etiket": "Klasör/Dosya:"},
             {"id": "metin", "tip": "metin", "etiket": "Silinecek:", "varsayilan": "_seffaf"},
         ]
         def baslat(d):
@@ -1222,19 +1238,19 @@ class MedyaStudyosuApp(App):
 
     def menu_6_dondur(self):
         alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
+            {"id": "klasor", "tip": "klasor_veya_dosya", "etiket": "Klasör/Dosya:", "filtre": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]},
             {"id": "yon", "tip": "secim", "etiket": "Yön:", "secenekler": ["1: 90° Sola", "2: 90° Sağa", "3: 180°", "4: Yatay Ayna", "5: Dikey Ayna"]},
         ]
         def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
+            if not d["klasor"]: return self.log("HATA: Klasör veya dosya seçilmedi!")
             self.arka_planda_calistir(lambda: motor.toplu_dondur_ve_aynala(d["klasor"], d["yon"][0], self.log))
 
         popup = AyarPopup("Döndür / Aynala", alanlar, baslat)
         btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
 
         def _dondur_onizle(*a):
-            klasor = popup.degerler.get("klasor")
-            if not klasor: return self.log("Önizleme için önce bir klasör seçin!")
+            secilen = popup.degerler.get("klasor")
+            if not secilen: return self.log("Önizleme için önce bir klasör veya dosya seçin!")
             kod = popup.widgetlar["yon"].text[0]
 
             def _islem(img):
@@ -1245,7 +1261,7 @@ class MedyaStudyosuApp(App):
                 elif kod == "5": img = motor.cv2.flip(img, 0)
                 return img, f"({popup.widgetlar['yon'].text})"
 
-            TekResimOnizlemePopup("Döndürme & Aynalama Önizleme", klasor, _islem).open()
+            TekResimOnizlemePopup("Döndürme & Aynalama Önizleme", secilen, _islem).open()
 
         btn_onizle.bind(on_release=_dondur_onizle)
         popup.alt_cubuk.add_widget(btn_onizle)
@@ -1253,19 +1269,19 @@ class MedyaStudyosuApp(App):
 
     def menu_7_maske(self):
         alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
+            {"id": "klasor", "tip": "klasor_veya_dosya", "etiket": "Klasör/Dosya:", "filtre": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]},
             {"id": "renk", "tip": "renk", "etiket": "Arka Plan:"},
         ]
         def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
+            if not d["klasor"]: return self.log("HATA: Klasör veya dosya seçilmedi!")
             self.arka_planda_calistir(lambda: motor.maske_ve_duz_renk_uret(d["klasor"], d["renk"], self.log))
 
         popup = AyarPopup("Maske & Düz Renk", alanlar, baslat)
         btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
 
         def _maske_onizle(*a):
-            klasor = popup.degerler.get("klasor")
-            if not klasor: return self.log("Önizleme için önce bir klasör seçin!")
+            secilen = popup.degerler.get("klasor")
+            if not secilen: return self.log("Önizleme için önce bir klasör veya dosya seçin!")
             r, g, b = popup.degerler.get("renk", (255, 255, 255))
 
             def _islem(img):
@@ -1280,7 +1296,7 @@ class MedyaStudyosuApp(App):
                 yan_yana = np.hstack([duz_bgra, maske_bgra])
                 return yan_yana, "(Sol: Düz Renk | Sağ: Maske)"
 
-            TekResimOnizlemePopup("Maske & Düz Arka Plan Önizleme", klasor, _islem).open()
+            TekResimOnizlemePopup("Maske & Düz Arka Plan Önizleme", secilen, _islem).open()
 
         btn_onizle.bind(on_release=_maske_onizle)
         popup.alt_cubuk.add_widget(btn_onizle)
@@ -1288,22 +1304,24 @@ class MedyaStudyosuApp(App):
 
     def menu_8_boyut(self):
         alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
+            {"id": "klasor", "tip": "klasor_veya_dosya", "etiket": "Klasör/Dosya:", "filtre": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]},
             {"id": "tip", "tip": "secim", "etiket": "Referans:", "secenekler": ["Genişlik (px)", "Yükseklik (px)", "Yüzde (%)"]},
             {"id": "deger", "tip": "metin", "etiket": "Değer:", "varsayilan": "512"},
             {"id": "cikti", "tip": "metin", "etiket": "Çıktı Adı:", "varsayilan": "Boyutlandirilmis"},
         ]
         def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
+            if not d["klasor"]: return self.log("HATA: Klasör veya dosya seçilmedi!")
             val = guvenli_float(d["deger"], 0.0)
             if val <= 0:
                 return self.log("HATA: Geçerli bir pozitif sayı girin!")
 
+            secilen = d["klasor"]
+            ana_dizin = os.path.dirname(secilen) if os.path.isfile(secilen) else secilen
             yg = int(val) if "Genişlik" in d["tip"] else None
             yy = int(val) if "Yükseklik" in d["tip"] else None
             yz = (val / 100.0) if "Yüzde" in d["tip"] else None
-            cikis = os.path.join(d["klasor"], d["cikti"] or "Boyutlandirilmis")
-            self.arka_planda_calistir(lambda: motor.resimleri_orantili_boyutlandir(d["klasor"], cikis, yg, yy, yz, self.log))
+            cikis = os.path.join(ana_dizin, d["cikti"] or "Boyutlandirilmis")
+            self.arka_planda_calistir(lambda: motor.resimleri_orantili_boyutlandir(secilen, cikis, yg, yy, yz, self.log))
         AyarPopup("Boyutlandır", alanlar, baslat).open()
 
     def menu_9_gif_yap(self):
@@ -1368,7 +1386,7 @@ class MedyaStudyosuApp(App):
 
     def menu_10_kanvas(self):
         alanlar = [
-            {"id": "klasor", "tip": "klasor", "etiket": "Klasör:"},
+            {"id": "klasor", "tip": "klasor_veya_dosya", "etiket": "Klasör/Dosya:", "filtre": ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]},
             {"id": "boyut", "tip": "metin", "etiket": "Boyut (G,Y):", "varsayilan": "1080,1920"},
             {"id": "hiza", "tip": "secim", "etiket": "Hiza:", "secenekler": ["5-Merkez", "1-SolÜst", "2-OrtaÜst", "3-SağÜst", "4-SolOrta", "6-SağOrta", "7-SolAlt", "8-OrtaAlt", "9-SağAlt"]},
             {"id": "dolgu", "tip": "secim", "etiket": "Dolgu:", "secenekler": ["Şeffaf", "Düz Renk", "Kenar Uzat", "Kenar Yansıt"]},
@@ -1387,21 +1405,23 @@ class MedyaStudyosuApp(App):
             return hw, hh, hiza, dtip, bgra
 
         def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör seçilmedi!")
+            if not d["klasor"]: return self.log("HATA: Klasör veya dosya seçilmedi!")
             try:
                 hw, hh, hiza, dtip, bgra = _parametre_coz(d["boyut"], d["hiza"], d["dolgu"], d["renk"])
             except Exception:
                 return self.log("HATA: Boyut 'Genişlik,Yükseklik' formatında olmalıdır (Örn: 1080,1920)!")
 
-            cikis = os.path.join(d["klasor"], d["cikti"] or "Genisletilmis_Kanvas")
-            self.arka_planda_calistir(lambda: motor.tuval_boyutunu_genislet_gelismis(d["klasor"], cikis, "hedef_boyut", None, hw, hh, hiza, dtip, bgra, self.log))
+            secilen = d["klasor"]
+            ana_dizin = os.path.dirname(secilen) if os.path.isfile(secilen) else secilen
+            cikis = os.path.join(ana_dizin, d["cikti"] or "Genisletilmis_Kanvas")
+            self.arka_planda_calistir(lambda: motor.tuval_boyutunu_genislet_gelismis(secilen, cikis, "hedef_boyut", None, hw, hh, hiza, dtip, bgra, self.log))
 
         popup = AyarPopup("Kanvas Genişlet", alanlar, baslat)
         btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
 
         def _kanvas_onizle(*a):
-            klasor = popup.degerler.get("klasor")
-            if not klasor: return self.log("Önizleme için önce bir klasör seçin!")
+            secilen = popup.degerler.get("klasor")
+            if not secilen: return self.log("Önizleme için önce bir klasör veya dosya seçin!")
             try:
                 hw, hh, hiza, dtip, bgra = _parametre_coz(
                     popup.widgetlar["boyut"].text,
@@ -1423,7 +1443,7 @@ class MedyaStudyosuApp(App):
                 genis = motor.cv2.copyMakeBorder(img, ust, alt, sol, sag, borderType=b_type, value=bgra)
                 return genis, f"({popup.widgetlar['hiza'].text})"
 
-            TekResimOnizlemePopup("Kanvas Genişletme Önizleme", klasor, _islem).open()
+            TekResimOnizlemePopup("Kanvas Genişletme Önizleme", secilen, _islem).open()
 
         btn_onizle.bind(on_release=_kanvas_onizle)
         popup.alt_cubuk.add_widget(btn_onizle)
@@ -1543,8 +1563,6 @@ class MedyaStudyosuApp(App):
             )
 
         popup = AyarPopup(f"Bölge Ayarları ({len(bolgeler)} Bölge)", alanlar, baslat)
-
-        alt_cubuk = popup.content.children[0]
         btn_onizle = Button(text="Önizle (Oynat)", background_color=(0.20, 0.48, 0.78, 1), bold=True)
 
         def _canli_animasyon_onizle(*a):
@@ -1561,52 +1579,58 @@ class MedyaStudyosuApp(App):
                 self.log("Önizleme kareleri oluşturulamadı.")
 
         btn_onizle.bind(on_release=_canli_animasyon_onizle)
-        alt_cubuk.add_widget(btn_onizle)
-
+        popup.alt_cubuk.add_widget(btn_onizle)
         popup.open()
 
     def menu_14_manuel_hizala(self):
         DosyaSeciciPopup(
-            secim_modu="klasor",
+            secim_modu="klasor_veya_dosya",
+            filtre=["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"],
             on_secim=lambda yol: ManuelHizalamaPopup(yol, log_cb=self.log).open()
         ).open()
 
     def menu_15_seffaf_silgi(self):
         DosyaSeciciPopup(
-            secim_modu="klasor",
+            secim_modu="klasor_veya_dosya",
+            filtre=["*.png", "*.webp"],
             on_secim=lambda yol: SeffafSilgiPopup(yol, log_cb=self.log).open()
         ).open()
 
     def menu_16_seffaf_boyama(self):
-        from kivy.uix.popup import Popup
-        from kivy.uix.boxlayout import BoxLayout
-        from kivy.uix.button import Button
-        from kivy.uix.label import Label
+        secim_pop = Popup(
+            title="Şeffaf Çizim & Boyama",
+            size_hint=(0.75 if Window.width > Window.height else 0.88, None),
+            height="230dp"
+        )
+        kutu = BoxLayout(orientation="vertical", padding=10, spacing=8)
 
-        secim_pop = Popup(title="Şeffaf Çizim & Boyama", size_hint=(0.85, 0.36))
-        kutu = BoxLayout(orientation="vertical", padding=12, spacing=10)
-        kutu.add_widget(Label(text="Nasıl devam etmek istersiniz?", font_size="14sp", bold=True))
+        lbl = Label(text="Nasıl devam etmek istersiniz?", size_hint_y=None, height="28dp", font_size="13.5sp", bold=True)
+        kutu.add_widget(lbl)
 
         btn_mevcut = Button(
-            text="Mevcut Resimleri Düzenle",
-            font_size="13.5sp", bold=True,
+            text="Mevcut Resimleri / Dosyayı Düzenle",
+            size_hint_y=None, height="42dp",
+            font_size="13sp", bold=True,
             background_color=(0.20, 0.55, 0.75, 1)
         )
         btn_yeni = Button(
             text="+ Yeni Boş Tuval Oluştur",
-            font_size="13.5sp", bold=True,
+            size_hint_y=None, height="42dp",
+            font_size="13sp", bold=True,
             background_color=(0.15, 0.65, 0.35, 1)
         )
         btn_iptal = Button(
             text="İptal",
-            size_hint_y=0.75, font_size="12.5sp",
+            size_hint_y=None, height="36dp",
+            font_size="12.5sp",
             background_color=(0.60, 0.25, 0.25, 1)
         )
 
         def _mevcut_secildi(*a):
             secim_pop.dismiss()
             DosyaSeciciPopup(
-                secim_modu="klasor",
+                secim_modu="klasor_veya_dosya",
+                filtre=["*.png", "*.webp", "*.jpg", "*.jpeg"],
                 on_secim=lambda yol: SeffafBoyamaPopup(yol, log_cb=self.log, yeni_tuval_baslat=False).open()
             ).open()
 

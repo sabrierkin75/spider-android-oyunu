@@ -9,8 +9,17 @@ DESTEKLENEN_RESIMLER = ('.png', '.jpg', '.jpeg', '.webp', '.bmp')
 DESTEKLENEN_VIDEOLAR = ('.mp4', '.avi', '.mov', '.mkv', '.webm')
 
 def rgb_to_hex(rgb):
-    r, g, b = rgb
+    r, g, b = rgb[:3]
     return f"#{r:02X}{g:02X}{b:02X}"
+
+def _hedef_dosyalari_al(kaynak_yol, uzantilar=DESTEKLENEN_RESIMLER):
+    """Yol bir dosya ise (üst_klasör, [dosya_adı]), klasör ise (klasör, [dosyalar]) döner."""
+    if os.path.isfile(kaynak_yol):
+        return os.path.dirname(kaynak_yol), [os.path.basename(kaynak_yol)]
+    if os.path.isdir(kaynak_yol):
+        dosyalar = [f for f in os.listdir(kaynak_yol) if f.lower().endswith(uzantilar)]
+        return kaynak_yol, dosyalar
+    return kaynak_yol, []
 
 def cv2_oku_guvenli(dosya_yolu, flags=cv2.IMREAD_UNCHANGED):
     """Türkçe karakter içeren dosya yollarını OpenCV ile hatasız okur."""
@@ -42,10 +51,8 @@ def _kenar_hare_temizle(bgr, alpha, hedef_rgb=None, tiras_px=1):
     else:
         ic_maske = alpha.copy()
 
-    # Ara saydamlıkları sıfırla: ya tam şeffaf (0) ya tam opak (255)
     yeni_alpha = np.where(ic_maske > 127, 255, 0).astype(np.uint8)
 
-    # Renk Arındırma (Decontamination): Kenar piksellerindeki arka plan rengi bulaşmasını sil
     temiz_bgr = bgr.copy()
     if hedef_rgb is not None:
         sinir_hatti = cv2.subtract(cv2.dilate(yeni_alpha, kernel, iterations=1), cv2.erode(yeni_alpha, kernel, iterations=1))
@@ -60,7 +67,6 @@ def _kenar_hare_temizle(bgr, alpha, hedef_rgb=None, tiras_px=1):
             temiz_bgr[gecerli] = genis_bgr[gecerli]
 
     return temiz_bgr, yeni_alpha
-
 
 def resim_parlayan_nesne_seffaf_yap(dosya_yolu, kayit_klasoru, esik=35, yumusatma=45, log_cb=print, tiras_px=1):
     """Karanlık zeminde parlayan (biyolüminesans) nesneleri ince damarları koruyarak şeffaflaştırır."""
@@ -77,8 +83,6 @@ def resim_parlayan_nesne_seffaf_yap(dosya_yolu, kayit_klasoru, esik=35, yumusatm
             bgr = resim
 
         b, g, r = cv2.split(bgr.astype(np.float32))
-
-        # 1. Mavi baskınlığı ve parlaklık haritası
         mavi_baskinlik = np.clip(b - np.maximum(r, g * 0.85), 0, 255)
         parlaklik = np.max(bgr.astype(np.float32), axis=2)
         ham_alfa = np.maximum(mavi_baskinlik * 1.4, parlaklik * 0.75)
@@ -87,7 +91,6 @@ def resim_parlayan_nesne_seffaf_yap(dosya_yolu, kayit_klasoru, esik=35, yumusatm
         alfa = (ham_alfa - float(esik)) * (255.0 / bolen)
         alfa = np.clip(alfa, 0, 255).astype(np.uint8)
 
-        # 2. Kontur ve kapalı alan koruması (arka plan lekelerini siler, yüzgeci gövdeye bağlar)
         _, ikili_maske = cv2.threshold(alfa, 25, 255, cv2.THRESH_BINARY)
         cekirdek_bagla = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
         birlesik_maske = cv2.morphologyEx(ikili_maske, cv2.MORPH_CLOSE, cekirdek_bagla)
@@ -103,7 +106,6 @@ def resim_parlayan_nesne_seffaf_yap(dosya_yolu, kayit_klasoru, esik=35, yumusatm
             guvenli_alan = cv2.GaussianBlur(guvenli_alan, (15, 15), 0)
             alfa = cv2.bitwise_and(alfa, guvenli_alan)
 
-        # 3. Akıllı kenar tıraşlama (ince yüzgeç damarlarını korur, sadece kalın gövde kenarını tıraşlar)
         adim = max(0, int(tiras_px))
         if adim > 0:
             _, kati_maske = cv2.threshold(alfa, 140, 255, cv2.THRESH_BINARY)
@@ -187,8 +189,6 @@ def resim_rengini_seffaf_yap_akilli(dosya_yolu, hedef_renk, kayit_klasoru, toler
     except Exception as e:
         log_cb(f" — Hata ({os.path.basename(dosya_yolu)}): {e}")
         return False
-
-
 def resim_arka_planini_otomatik_sil_opencv(dosya_yolu, kayit_klasoru, log_cb=print, tiras_px=1):
     try:
         img = cv2_oku_guvenli(dosya_yolu, cv2.IMREAD_UNCHANGED)
@@ -232,16 +232,12 @@ def akilli_isaretli_kesim(img_bgra, koru_maske=None, sil_maske=None, tiras_px=0)
         return img_bgra.copy()
 
     yumusak_bgr = cv2.bilateralFilter(bgr, d=5, sigmaColor=45, sigmaSpace=45)
-
-    # Yeşil işaretlenen alanın dışındaki her yeri başlangıçta KESİN ARKA PLAN (GC_BGD) yap
     gc_maske = np.full((h, w), cv2.GC_BGD, dtype=np.uint8)
 
-    # Yeşil çizginin hemen çevresine (12 px) şekli tamamlaması için esnek alan tanı
     genis_alan = cv2.dilate(koru_maske, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25)), iterations=1)
     gc_maske[genis_alan > 0] = cv2.GC_PR_FGD
     gc_maske[koru_maske > 0] = cv2.GC_FGD
 
-    # Eğer isteğe bağlı kırmızı çizildiyse orayı da kesin sil
     if sil_var:
         gc_maske[sil_maske > 0] = cv2.GC_BGD
 
@@ -255,7 +251,6 @@ def akilli_isaretli_kesim(img_bgra, koru_maske=None, sil_maske=None, tiras_px=0)
 
     sekil_maske = np.where((gc_maske == cv2.GC_FGD) | (gc_maske == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
 
-    # Sadece yeşil işaretle temas eden parçaları tut, dışındaki her şeyi sil
     num_labels, labels = cv2.connectedComponents(sekil_maske)
     temas_edenler = np.unique(labels[koru_maske > 0])
     temiz_sekil = np.zeros_like(sekil_maske)
@@ -266,7 +261,6 @@ def akilli_isaretli_kesim(img_bgra, koru_maske=None, sil_maske=None, tiras_px=0)
     if np.any(temiz_sekil > 0):
         sekil_maske = temiz_sekil
 
-    # Kullanıcının yeşil çizdiği yerleri kesin koru
     sekil_maske[koru_maske > 0] = 255
     if sil_var:
         sekil_maske[sil_maske > 0] = 0
@@ -275,7 +269,10 @@ def akilli_isaretli_kesim(img_bgra, koru_maske=None, sil_maske=None, tiras_px=0)
     return cv2.merge([bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2], yumusak_alpha])
 
 def dosya_isimlerini_temizle(hedef_dizin, silinecek_metin, log_cb=print):
-    dosyalar = os.listdir(hedef_dizin)
+    if os.path.isfile(hedef_dizin):
+        hedef_dizin, dosyalar = os.path.dirname(hedef_dizin), [os.path.basename(hedef_dizin)]
+    else:
+        dosyalar = os.listdir(hedef_dizin)
     degisen = 0
     for dosya_adi in dosyalar:
         tam_eski = os.path.join(hedef_dizin, dosya_adi)
@@ -294,7 +291,7 @@ def dosya_isimlerini_temizle(hedef_dizin, silinecek_metin, log_cb=print):
 
 def dinamik_kareleri_kirp(hedef_dizin, cikis_klasoru, miktarlar, log_cb=print):
     os.makedirs(cikis_klasoru, exist_ok=True)
-    dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
+    hedef_dizin, dosyalar = _hedef_dosyalari_al(hedef_dizin)
     for dosya in dosyalar:
         resim = cv2_oku_guvenli(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
         if resim is None:
@@ -310,7 +307,7 @@ def dinamik_kareleri_kirp(hedef_dizin, cikis_klasoru, miktarlar, log_cb=print):
         log_cb(f" — Kırpıldı: {dosya}")
 
 def toplu_dondur_ve_aynala(hedef_dizin, action, log_cb=print):
-    dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
+    hedef_dizin, dosyalar = _hedef_dosyalari_al(hedef_dizin)
     for dosya in dosyalar:
         path = os.path.join(hedef_dizin, dosya)
         img = cv2_oku_guvenli(path, cv2.IMREAD_UNCHANGED)
@@ -377,7 +374,7 @@ def gif_karelerini_ayir_ve_merkezle(gif_yolu, cikis_klasoru, odakli=False, govde
             break
     log_cb(f"— Toplam {kare_no} kare aktarıldı.")
 def maske_ve_duz_renk_uret(hedef_dizin, secilen_rgb, log_cb=print):
-    dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
+    hedef_dizin, dosyalar = _hedef_dosyalari_al(hedef_dizin)
     r, g, b = secilen_rgb
     secilen_bgr = [b, g, r]
     hex_adi = f"{r:02x}{g:02x}{b:02x}"
@@ -425,7 +422,7 @@ def toplu_resimden_gif_uret(hedef_dizin, cikis_gif_adi, kare_hizi_ms=100, sonsuz
 
 def resimleri_orantili_boyutlandir(hedef_dizin, cikis_klasoru, yeni_genislik=None, yeni_yukseklik=None, yuzde_oran=None, log_cb=print):
     os.makedirs(cikis_klasoru, exist_ok=True)
-    dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
+    hedef_dizin, dosyalar = _hedef_dosyalari_al(hedef_dizin)
     for dosya in dosyalar:
         img = cv2_oku_guvenli(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
         if img is None:
@@ -447,7 +444,7 @@ def resimleri_orantili_boyutlandir(hedef_dizin, cikis_klasoru, yeni_genislik=Non
 
 def tuval_boyutunu_genislet_gelismis(hedef_dizin, cikis_klasoru, mod="kenar", miktarlar=None, hedef_w=None, hedef_h=None, hiza=5, dolgu_tipi="sabit", arka_plan_bgra=(0, 0, 0, 0), log_cb=print):
     os.makedirs(cikis_klasoru, exist_ok=True)
-    dosyalar = [f for f in os.listdir(hedef_dizin) if f.lower().endswith(DESTEKLENEN_RESIMLER)]
+    hedef_dizin, dosyalar = _hedef_dosyalari_al(hedef_dizin)
     for dosya in dosyalar:
         img = cv2_oku_guvenli(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
         if img is None:
@@ -530,7 +527,6 @@ def video_bilgisi_al(video_yolu):
         pass
 
     return ""
-
 def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, log_cb=print):
     """Renk kanallarını (RGB/BGR) bozmadan videoyu PNG karelerine ayırır."""
     os.makedirs(cikis_klasoru, exist_ok=True)
@@ -538,7 +534,6 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
         log_cb(f"HATA: Video bulunamadı -> {video_yolu}")
         return
 
-    # 1. YÖNTEM: Android Yerleşik MediaMetadataRetriever (Renk kanalları %100 doğru ve sıfır tekrar)
     try:
         from jnius import autoclass
         Build_VERSION = autoclass("android.os.Build$VERSION")
@@ -561,7 +556,7 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
         toplam_kare = 0
         if sdk >= 28:
             try:
-                kare_str = retriever.extractMetadata(32)  # METADATA_KEY_VIDEO_FRAME_COUNT
+                kare_str = retriever.extractMetadata(32)
                 if kare_str and int(kare_str) > 0:
                     toplam_kare = int(kare_str)
             except Exception:
@@ -569,7 +564,6 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
 
         kaydedilen = 0
 
-        # A) Gerçek kare sayısı biliniyorsa getFrameAtIndex kullan
         if toplam_kare > 0 and sure_ms > 0:
             gercek_fps = toplam_kare / (sure_ms / 1000.0)
             if mod == "tum":
@@ -602,7 +596,6 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
                 log_cb(f"TAMAMLANDI! Toplam {kaydedilen} orijinal renkli PNG karesi çıkarıldı.")
                 return
 
-        # B) Kare sayısı okunamıyorsa zaman tabanlı oku + tekrar filtrele
         video_fps = 30.0
         if mod == "tum":
             adim_us = int(1_000_000 / video_fps)
@@ -659,7 +652,6 @@ def videoyu_png_karelerine_ayir(video_yolu, cikis_klasoru, mod="tum", deger=1, l
     except Exception as e:
         log_cb(f"Android çözücü uyarısı: {e}")
 
-    # 2. YÖNTEM: OpenCV VideoCapture (Yalnızca masaüstü bilgisayarlar için yedek)
     try:
         cap = cv2.VideoCapture(video_yolu)
         if cap.isOpened():
@@ -759,7 +751,6 @@ def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kar
 
         agirlik = cv2.GaussianBlur(agirlik, (31, 31), 0)
 
-        # Serbest çizim yapıldıysa ağırlık haritasını kesin olarak kement sınırıyla kes
         noktalar = ayar.get("noktalar", [])
         if noktalar and len(noktalar) >= 3:
             poligon_maske = np.zeros((h, w), dtype=np.float32)
@@ -826,7 +817,6 @@ def coklu_bolgesel_animasyon_uret(resim_yolu, cikis_klasoru, bolge_ayarlari, kar
                     map_x -= agirlik * (sinyal * genlik)
                     map_y += agirlik * (sinyal2 * uzama_genlik)
 
-        # Önizleme ile birebir aynı şeffaf sınır modu (BORDER_CONSTANT)
         yeni_kare = cv2.remap(
             img, map_x, map_y,
             interpolation=cv2.INTER_CUBIC,
@@ -865,7 +855,6 @@ def tek_kare_kaydir_ve_kaydet(resim_yolu, kayit_yolu, dx, dy, aci_derece=0.0):
     )
     os.makedirs(os.path.dirname(kayit_yolu), exist_ok=True)
     return cv2_yaz_guvenli(kayit_yolu, sonuc)
-
 def coklu_bolgesel_animasyon_onizleme_uret(resim_yolu, bolge_ayarlari, kare_sayisi=8):
     """Diske yazmadan doğrudan canlı önizleme oynatıcısı için RGBA kare listesi üretir."""
     img = cv2_oku_guvenli(resim_yolu, cv2.IMREAD_UNCHANGED)
@@ -878,7 +867,6 @@ def coklu_bolgesel_animasyon_onizleme_uret(resim_yolu, bolge_ayarlari, kare_sayi
         img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
 
     h, w = img.shape[:2]
-    # Önizleme hızı için çok büyük görselleri orantılı küçült
     max_boyut = 512
     if max(h, w) > max_boyut:
         olcek = max_boyut / float(max(h, w))
@@ -1022,15 +1010,11 @@ def _android_bitmap_to_bgr(bmp):
     arr = np.frombuffer(veri, dtype=np.uint8)
     return cv2.imdecode(arr, cv2.IMREAD_COLOR)
 
-
 def video_kare_ve_bilgi_getir(video_yolu, zaman_sn=0.0):
     """Android MediaMetadataRetriever veya OpenCV ile videonun bilgilerini ve istenen saniyedeki karesini (BGR) döner."""
     if not video_yolu or not os.path.exists(video_yolu):
         return None, 30.0, 0.0, 640, 360
 
-    son_hata = ""
-
-    # 1. Android Yerleşik Çözücü (Pydroid 3 ve APK için)
     try:
         from jnius import autoclass
         Build_VERSION = autoclass("android.os.Build$VERSION")
@@ -1051,7 +1035,7 @@ def video_kare_ve_bilgi_getir(video_yolu, zaman_sn=0.0):
         fps = (toplam_kare / sure_sn) if (toplam_kare > 0 and sure_sn > 0) else 30.0
 
         hedef_us = int(max(0.0, min(sure_sn, zaman_sn)) * 1_000_000)
-        bmp = retriever.getFrameAtTime(hedef_us, 3)  # OPTION_CLOSEST = 3
+        bmp = retriever.getFrameAtTime(hedef_us, 3)
         if bmp is None:
             bmp = retriever.getFrameAtTime(-1)
         retriever.release()
@@ -1063,10 +1047,9 @@ def video_kare_ve_bilgi_getir(video_yolu, zaman_sn=0.0):
             bmp.recycle()
             if bgr is not None:
                 return bgr, fps, round(sure_sn, 2), w, h
-    except Exception as e:
-        son_hata = str(e)
+    except Exception:
+        pass
 
-    # 2. Masaüstü OpenCV Yedek Çözücü
     try:
         cap = cv2.VideoCapture(video_yolu)
         if cap.isOpened():
@@ -1083,11 +1066,10 @@ def video_kare_ve_bilgi_getir(video_yolu, zaman_sn=0.0):
             cap.release()
             if ret and frame is not None:
                 return frame, fps, sure_sn, w, h
-    except Exception as e:
-        son_hata = str(e)
+    except Exception:
+        pass
 
     return None, 30.0, 0.0, 640, 360
-
 class _AndroidMp4Yazici:
     """Android donanım kodlayıcısı (MediaCodec + MediaMuxer) ile doğrudan MP4 yazar."""
     def __init__(self, cikis_yolu, genislik, yukseklik, fps=30.0):
@@ -1097,7 +1079,6 @@ class _AndroidMp4Yazici:
         self.MediaMuxer = autoclass("android.media.MediaMuxer")
         self.BufferInfo = autoclass("android.media.MediaCodec$BufferInfo")
 
-        # Donanım kodlayıcılar çift (even) çözünürlük ister
         self.w = genislik if genislik % 2 == 0 else max(2, genislik - 1)
         self.h = yukseklik if yukseklik % 2 == 0 else max(2, yukseklik - 1)
         self.fps = max(1, int(round(fps)))
@@ -1107,7 +1088,7 @@ class _AndroidMp4Yazici:
 
         mime = "video/avc"
         fmt = self.MediaFormat.createVideoFormat(mime, self.w, self.h)
-        fmt.setInteger(self.MediaFormat.KEY_COLOR_FORMAT, 21)  # COLOR_FormatYUV420SemiPlanar (NV12)
+        fmt.setInteger(self.MediaFormat.KEY_COLOR_FORMAT, 21)
         fmt.setInteger(self.MediaFormat.KEY_BIT_RATE, max(1_500_000, self.w * self.h * 4))
         fmt.setInteger(self.MediaFormat.KEY_FRAME_RATE, self.fps)
         fmt.setInteger(self.MediaFormat.KEY_I_FRAME_INTERVAL, 1)
@@ -1116,7 +1097,7 @@ class _AndroidMp4Yazici:
         self.codec.configure(fmt, None, None, self.MediaCodec.CONFIGURE_FLAG_ENCODE)
         self.codec.start()
 
-        self.muxer = self.MediaMuxer(cikis_yolu, 0)  # MUXER_OUTPUT_MPEG_4 = 0
+        self.muxer = self.MediaMuxer(cikis_yolu, 0)
         self.buffer_info = self.BufferInfo()
 
     def _bgr_to_nv12(self, bgr):
@@ -1136,24 +1117,24 @@ class _AndroidMp4Yazici:
     def _cikti_bosalt(self, son_kare=False):
         while True:
             out_idx = self.codec.dequeueOutputBuffer(self.buffer_info, 10000)
-            if out_idx == -1:  # INFO_TRY_AGAIN_LATER
+            if out_idx == -1:
                 if not son_kare:
                     break
-            elif out_idx == -2:  # INFO_OUTPUT_FORMAT_CHANGED
+            elif out_idx == -2:
                 if not self.muxer_basladi:
                     self.track_index = self.muxer.addTrack(self.codec.getOutputFormat())
                     self.muxer.start()
                     self.muxer_basladi = True
             elif out_idx >= 0:
                 out_buf = self.codec.getOutputBuffer(out_idx)
-                if (self.buffer_info.flags & 2) != 0:  # BUFFER_FLAG_CODEC_CONFIG
+                if (self.buffer_info.flags & 2) != 0:
                     self.buffer_info.size = 0
                 if self.buffer_info.size > 0 and self.muxer_basladi:
                     out_buf.position(self.buffer_info.offset)
                     out_buf.limit(self.buffer_info.offset + self.buffer_info.size)
                     self.muxer.writeSampleData(self.track_index, out_buf, self.buffer_info)
                 self.codec.releaseOutputBuffer(out_idx, False)
-                if (self.buffer_info.flags & 4) != 0:  # BUFFER_FLAG_END_OF_STREAM
+                if (self.buffer_info.flags & 4) != 0:
                     break
 
     def write(self, bgr):
@@ -1172,14 +1153,13 @@ class _AndroidMp4Yazici:
         in_idx = self.codec.dequeueInputBuffer(10000)
         if in_idx >= 0:
             pts_us = int(self.kare_indeks * 1_000_000 // self.fps)
-            self.codec.queueInputBuffer(in_idx, 0, 0, pts_us, 4)  # END_OF_STREAM = 4
+            self.codec.queueInputBuffer(in_idx, 0, 0, pts_us, 4)
         self._cikti_bosalt(son_kare=True)
         self.codec.stop()
         self.codec.release()
         if self.muxer_basladi:
             self.muxer.stop()
         self.muxer.release()
-
 
 def _video_yazici_olustur(cikis_yolu, genislik, yukseklik, fps, log_cb=print):
     """Önce Android donanım kodlayıcısını, yoksa OpenCV codec'lerini dener."""
@@ -1242,7 +1222,6 @@ def video_duzenle_islem(
     ornek_islenmis = _kare_isle(ornek_bgr)
     ham_h, ham_w = ornek_islenmis.shape[:2]
 
-    # Hedef boyut hesaplama (Sadece biri girilirse en-boy oranını otomatik korur)
     if yeni_genislik > 0 and yeni_yukseklik > 0:
         hedef_w, hedef_h = yeni_genislik, yeni_yukseklik
     elif yeni_genislik > 0:
@@ -1254,7 +1233,6 @@ def video_duzenle_islem(
     else:
         hedef_w, hedef_h = ham_w, ham_h
 
-    # Donanım kodlayıcılar (MediaCodec) için çift sayı çözünürlük garantisi
     hedef_w = hedef_w if hedef_w % 2 == 0 else max(2, hedef_w - 1)
     hedef_h = hedef_h if hedef_h % 2 == 0 else max(2, hedef_h - 1)
 
