@@ -1,0 +1,72 @@
+name: Build TFLite AI APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Depoyu İndir
+        uses: actions/checkout@v4
+
+      - name: Python 3.10 Kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Java 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Sistem Paketleri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip build-essential git python3-dev \
+            libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev \
+            libportmidi-dev zlib1g-dev libltdl-dev libffi-dev libssl-dev \
+            autoconf automake libtool pkg-config cmake unzip zip ccache curl
+
+      - name: Gömülü TFLite Modelini İndir (2.7 MB)
+        run: |
+          curl -L -o deeplabv3.tflite "https://googleapis.com"
+          ls -lh deeplabv3.tflite
+
+      - name: Buildozer Kur
+        run: |
+          pip install --upgrade pip wheel setuptools
+          pip install buildozer cython==0.29.36
+
+      - name: Önbellek
+        uses: actions/cache@v4
+        with:
+          path: .buildozer
+          key: ${{ runner.os }}-buildozer-tflite-v1-${{ hashFiles('buildozer.spec') }}
+
+      - name: Android SDK Hazırla
+        run: |
+          rm -rf ~/.buildozer/android/platform/android-sdk
+          mkdir -p ~/.buildozer/android/platform/android-sdk/licenses
+          cp -r /usr/local/lib/android/sdk/{cmdline-tools,platform-tools,build-tools,platforms} ~/.buildozer/android/platform/android-sdk/
+          cp -r /usr/local/lib/android/sdk/licenses/* ~/.buildozer/android/platform/android-sdk/licenses/ || true
+          ln -sfn ~/.buildozer/android/platform/android-sdk/cmdline-tools/latest ~/.buildozer/android/platform/android-sdk/tools
+
+      - name: APK Derle
+        run: |
+          yes | buildozer -v android debug
+
+      - name: APK Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: TFLite-AI-APK
+          path: bin/*.apk
+          if-no-files-found: error
