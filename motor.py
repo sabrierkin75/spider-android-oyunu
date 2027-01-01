@@ -424,7 +424,7 @@ def toplu_dondur_ve_aynala(hedef_dizin, action, log_cb=print):
         log_cb(f" — Dönüştürüldü: {dosya}")
 
 def roket_merkezini_bul(img_np, govde_rgb, kanat_rgb):
-    if len(img_np.shape) < 3:
+    if img_np is None or len(img_np.shape) < 3:
         return None
     if img_np.shape[2] == 4:
         alpha = img_np[:, :, 3]
@@ -434,10 +434,10 @@ def roket_merkezini_bul(img_np, govde_rgb, kanat_rgb):
         bgr = img_np
 
     b, g, r = bgr[:, :, 0], bgr[:, :, 1], bgr[:, :, 2]
-    gr, gg, gb = govde_rgb
-    kr, kg, kb = kanat_rgb
-    govde_m = (abs(r.astype(int) - gr) < 35) & (abs(g.astype(int) - gg) < 35) & (abs(b.astype(int) - gb) < 35)
-    kanat_m = (abs(r.astype(int) - kr) < 35) & (abs(g.astype(int) - kg) < 35) & (abs(b.astype(int) - kb) < 35)
+    gr, gg, gb = govde_rgb[:3]
+    kr, kg, kb = kanat_rgb[:3]
+    govde_m = (np.abs(r.astype(int) - gr) < 35) & (np.abs(g.astype(int) - gg) < 35) & (np.abs(b.astype(int) - gb) < 35)
+    kanat_m = (np.abs(r.astype(int) - kr) < 35) & (np.abs(g.astype(int) - kg) < 35) & (np.abs(b.astype(int) - kb) < 35)
     uygun = np.where((alpha > 50) & (govde_m | kanat_m))
     if uygun[0].size > 0:
         return int(np.mean(uygun[1])), int(np.mean(uygun[0]))
@@ -446,6 +446,94 @@ def roket_merkezini_bul(img_np, govde_rgb, kanat_rgb):
         if coords.size > 0:
             return int(np.mean(coords[:, 1])), int(np.mean(coords[:, 0]))
     return None
+
+
+def _bgra_roket_ortala(bgra, govde_rgb, kanat_rgb, tuval_boyutu):
+    tw, th = tuval_boyutu
+    merkez = roket_merkezini_bul(bgra, govde_rgb, kanat_rgb)
+    if merkez:
+        dx = (tw // 2) - merkez[0]
+        dy = (th // 2) - merkez[1]
+        M = np.float32([[1, 0, dx], [0, 1, dy]])
+        return cv2.warpAffine(
+            bgra, M, (tw, th),
+            flags=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=(0, 0, 0, 0)
+        ), True
+    return bgra, False
+
+
+def resimleri_roket_merkezle(kaynak_yol, cikis_klasoru, govde_rgb, kanat_rgb, tuval_boyutu=(600, 600), log_cb=print):
+    """Tek bir resmi veya klasördeki resimleri seçilen renklere göre tuval merkezine hizalar."""
+    os.makedirs(cikis_klasoru, exist_ok=True)
+    dizin, dosyalar = _hedef_dosyalari_al(kaynak_yol, DESTEKLENEN_RESIMLER)
+    dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', m)])
+    if not dosyalar:
+        log_cb(" — İşlenecek uygun resim bulunamadı.")
+        return 0
+
+    sayac = 0
+    for dosya in dosyalar:
+        img = cv2_oku_guvenli(os.path.join(dizin, dosya), cv2.IMREAD_UNCHANGED)
+        if img is None:
+            continue
+        if img.ndim == 2:
+            img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+        elif img.shape[2] == 3:
+            img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+
+        ortali, bulundu = _bgra_roket_ortala(img, govde_rgb, kanat_rgb, tuval_boyutu)
+        ad_kok, _ = os.path.splitext(dosya)
+        onek = "sabit_" if bulundu else "bos_"
+        cv2_yaz_guvenli(os.path.join(cikis_klasoru, f"{onek}{ad_kok}.png"), ortali)
+        log_cb(f" — {'Ortalandı' if bulundu else 'Renk bulunamadı (ham kaydedildi)'}: {dosya}")
+        sayac += 1
+
+    log_cb(f"TAMAMLANDI! Toplam {sayac} kare '{os.path.basename(cikis_klasoru)}' klasörüne kaydedildi.")
+    return sayac
+
+
+def roket_onizleme_kareleri_uret(kaynak_yol, govde_rgb, kanat_rgb, tuval_boyutu=(600, 600)):
+    """GIF, tek resim veya klasör için canlı önizleme oynatıcısına uygun RGBA kare listesi üretir."""
+    kareler_rgba = []
+
+    def _ekle_bgra(bgra):
+        ortali, _ = _bgra_roket_ortala(bgra, govde_rgb, kanat_rgb, tuval_boyutu)
+        if max(ortali.shape[:2]) > 512:
+            olcek = 512.0 / float(max(ortali.shape[:2]))
+            ortali = cv2.resize(
+                ortali,
+                (max(16, int(ortali.shape[1] * olcek)), max(16, int(ortali.shape[0] * olcek))),
+                interpolation=cv2.INTER_AREA
+            )
+        rgba = cv2.cvtColor(ortali, cv2.COLOR_BGRA2RGBA)
+        kareler_rgba.append(cv2.flip(rgba, 0))
+
+    if os.path.isfile(kaynak_yol) and kaynak_yol.lower().endswith(".gif"):
+        gif_img = Image.open(kaynak_yol)
+        while True:
+            k_rgba = gif_img.convert("RGBA")
+            bgra = cv2.cvtColor(np.array(k_rgba), cv2.COLOR_RGBA2BGRA)
+            _ekle_bgra(bgra)
+            try:
+                gif_img.seek(gif_img.tell() + 1)
+            except EOFError:
+                break
+    else:
+        dizin, dosyalar = _hedef_dosyalari_al(kaynak_yol, DESTEKLENEN_RESIMLER)
+        dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', m)])
+        for dosya in dosyalar[:60]:
+            img = cv2_oku_guvenli(os.path.join(dizin, dosya), cv2.IMREAD_UNCHANGED)
+            if img is None:
+                continue
+            if img.ndim == 2:
+                img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+            elif img.shape[2] == 3:
+                img = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+            _ekle_bgra(img)
+
+    return kareler_rgba
 
 def gif_karelerini_ayir_ve_merkezle(gif_yolu, cikis_klasoru, odakli=False, govde_rgb=None, kanat_rgb=None, tuval_boyutu=(600, 600), log_cb=print):
     os.makedirs(cikis_klasoru, exist_ok=True)

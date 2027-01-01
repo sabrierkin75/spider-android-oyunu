@@ -1202,48 +1202,69 @@ class MedyaStudyosuApp(App):
         popup = AyarPopup("Roket Ortala", alanlar, baslat)
         btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
 
+    def menu_5_roket(self):
+        alanlar = [
+            {"id": "kaynak", "tip": "klasor_veya_dosya", "etiket": "GIF / Resim / Klasör:", "filtre": ["*.gif", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]},
+            {"id": "govde", "tip": "renk", "etiket": "Gövde Rengi:"},
+            {"id": "kanat", "tip": "renk", "etiket": "Kanat Rengi:"},
+            {"id": "boyut", "tip": "metin", "etiket": "Tuval (G,Y):", "varsayilan": "600,600"},
+        ]
+
+        def _tuval_oku(metin):
+            parca = [int(x.strip()) for x in metin.split(",")]
+            if len(parca) != 2 or parca[0] <= 0 or parca[1] <= 0:
+                raise ValueError
+            return (parca[0], parca[1])
+
+        def baslat(d):
+            kaynak = d.get("kaynak")
+            if not kaynak or not os.path.exists(kaynak):
+                return self.log("HATA: GIF, resim veya klasör seçilmedi!")
+            try:
+                tuval = _tuval_oku(d["boyut"])
+            except Exception:
+                return self.log("HATA: Tuval boyutu 'Genişlik,Yükseklik' formatında olmalıdır (Örn: 600,600)!")
+
+            govde = tuple(d.get("govde", (255, 255, 255))[:3])
+            kanat = tuple(d.get("kanat", (255, 255, 255))[:3])
+
+            if os.path.isfile(kaynak) and kaynak.lower().endswith(".gif"):
+                ad, _ = os.path.splitext(os.path.basename(kaynak))
+                cikis = os.path.join(os.path.dirname(kaynak), f"{ad}_odakli")
+                self.arka_planda_calistir(
+                    lambda: motor.gif_karelerini_ayir_ve_merkezle(kaynak, cikis, True, govde, kanat, tuval, self.log)
+                )
+            else:
+                ana_dizin = os.path.dirname(kaynak) if os.path.isfile(kaynak) else kaynak
+                ad = os.path.splitext(os.path.basename(kaynak))[0] if os.path.isfile(kaynak) else os.path.basename(kaynak)
+                cikis = os.path.join(ana_dizin, f"{ad}_odakli")
+                self.arka_planda_calistir(
+                    lambda: motor.resimleri_roket_merkezle(kaynak, cikis, govde, kanat, tuval, self.log)
+                )
+
+        popup = AyarPopup("Roket Ortala", alanlar, baslat)
+        btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
+
         def _roket_onizle(*a):
-            gif_yol = popup.degerler.get("gif")
-            if not gif_yol or not os.path.exists(gif_yol):
-                return self.log("Önizleme için önce bir GIF dosyası seçin!")
+            kaynak = popup.degerler.get("kaynak")
+            if not kaynak or not os.path.exists(kaynak):
+                return self.log("Önizleme için önce bir GIF, resim veya klasör seçin!")
             try:
                 tw, th = _tuval_oku(popup.widgetlar["boyut"].text)
             except Exception:
                 return self.log("HATA: Geçersiz tuval boyutu!")
 
-            govde_rgb = popup.degerler.get("govde", (255, 255, 255))
-            kanat_rgb = popup.degerler.get("kanat", (255, 255, 255))
+            govde_rgb = tuple(popup.degerler.get("govde", (255, 255, 255))[:3])
+            kanat_rgb = tuple(popup.degerler.get("kanat", (255, 255, 255))[:3])
 
-            from PIL import Image as PILImg
-            gif_img = PILImg.open(gif_yol)
-            kareler_rgba = []
-            while True:
-                k_rgba = PILImg.new("RGBA", gif_img.size)
-                k_rgba.paste(gif_img.convert("RGBA"))
-                bgra = motor.cv2.cvtColor(np.array(k_rgba), motor.cv2.COLOR_RGBA2BGRA)
-                merkez = motor.roket_merkezini_bul(bgra, govde_rgb, kanat_rgb)
-                if merkez:
-                    dx = (tw // 2) - merkez[0]
-                    dy = (th // 2) - merkez[1]
-                    M = np.float32([[1, 0, dx], [0, 1, dy]])
-                    tuval_bgra = motor.cv2.warpAffine(bgra, M, (tw, th), flags=motor.cv2.INTER_LINEAR, borderMode=motor.cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+            try:
+                kareler_rgba = motor.roket_onizleme_kareleri_uret(kaynak, govde_rgb, kanat_rgb, (tw, th))
+                if kareler_rgba:
+                    AnimasyonOnizlemePopup(kareler_rgba, baslangic_ms=100).open()
                 else:
-                    tuval_bgra = bgra
-
-                if max(tuval_bgra.shape[:2]) > 512:
-                    olcek = 512.0 / float(max(tuval_bgra.shape[:2]))
-                    tuval_bgra = motor.cv2.resize(tuval_bgra, (max(16, int(tuval_bgra.shape[1] * olcek)), max(16, int(tuval_bgra.shape[0] * olcek))), interpolation=motor.cv2.INTER_AREA)
-
-                rgba = motor.cv2.cvtColor(tuval_bgra, motor.cv2.COLOR_BGRA2RGBA)
-                rgba = motor.cv2.flip(rgba, 0)
-                kareler_rgba.append(rgba)
-                try:
-                    gif_img.seek(gif_img.tell() + 1)
-                except EOFError:
-                    break
-
-            if kareler_rgba:
-                AnimasyonOnizlemePopup(kareler_rgba, baslangic_ms=100).open()
+                    self.log("UYARI: Önizleme için uygun görsel/kare bulunamadı.")
+            except Exception as err:
+                self.log(f"ROKET ÖNİZLEME HATASI: {err}")
 
         btn_onizle.bind(on_release=_roket_onizle)
         popup.alt_cubuk.add_widget(btn_onizle)
