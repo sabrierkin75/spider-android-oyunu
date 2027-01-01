@@ -543,7 +543,7 @@ class AyarPopup(Popup):
 
     def _renk_secildi(self, anahtar, buton, rgb):
         self.degerler[anahtar] = rgb
-        r, g, b = rgb
+        r, g, b = rgb[:3]
         buton.background_color = (r / 255.0, g / 255.0, b / 255.0, 1)
         buton.color = (0, 0, 0, 1) if (r * 299 + g * 587 + b * 114) / 1000 > 128 else (1, 1, 1, 1)
         buton.text = f"{r},{g},{b}"
@@ -972,7 +972,8 @@ class MedyaStudyosuApp(App):
                 "1-Dış Arka Plan",
                 "2-Tüm Renkler",
                 "3-Otomatik AI",
-                "4-Parlayan Nesne (Biyolüminesans)"
+                "4-Parlayan Nesne (Biyolüminesans)",
+                "5-Ters Biyolüminesans (Parlak Zemin Sil)"
             ]},
             {"id": "renk", "tip": "renk", "etiket": "Renk:"},
             {"id": "tol", "tip": "metin", "etiket": "Tolerans / Eşik:", "varsayilan": "35"},
@@ -1020,9 +1021,13 @@ class MedyaStudyosuApp(App):
                         continue
 
                     yol = os.path.join(ana_dizin, f)
-                    if d["yontem"].startswith("4"):
+                    if d["yontem"].startswith("5"):
+                        motor.resim_parlayan_arka_plan_seffaf_yap(
+                            yol, kayit, hedef_renk=d["renk"], esik=tol, yumusatma=yum, log_cb=self.log, tiras_px=tiras_px
+                        )
+                    elif d["yontem"].startswith("4"):
                         motor.resim_parlayan_nesne_seffaf_yap(
-                            yol, kayit, esik=tol, yumusatma=yum, log_cb=self.log, tiras_px=tiras_px
+                            yol, kayit, hedef_renk=d["renk"], esik=tol, yumusatma=yum, log_cb=self.log, tiras_px=tiras_px
                         )
                     elif d["yontem"].startswith("3"):
                         motor.resim_arka_planini_otomatik_sil_opencv(yol, kayit, self.log, tiras_px=tiras_px)
@@ -1053,8 +1058,16 @@ class MedyaStudyosuApp(App):
             os.makedirs(onizleme_klasoru, exist_ok=True)
 
             def tek_kare_isle(resim_yolu):
-                if yontem.startswith("4"):
-                    motor.resim_parlayan_nesne_seffaf_yap(resim_yolu, onizleme_klasoru, esik=tol, yumusatma=yum, log_cb=lambda m: None, tiras_px=tiras_px)
+                if yontem.startswith("5"):
+                    motor.resim_parlayan_arka_plan_seffaf_yap(
+                        resim_yolu, onizleme_klasoru, hedef_renk=renk, esik=tol, yumusatma=yum, log_cb=lambda m: None, tiras_px=tiras_px
+                    )
+                    ad, _ = os.path.splitext(os.path.basename(resim_yolu))
+                    return os.path.join(onizleme_klasoru, f"{ad}_seffaf.png")
+                elif yontem.startswith("4"):
+                    motor.resim_parlayan_nesne_seffaf_yap(
+                        resim_yolu, onizleme_klasoru, hedef_renk=renk, esik=tol, yumusatma=yum, log_cb=lambda m: None, tiras_px=tiras_px
+                    )
                     ad, _ = os.path.splitext(os.path.basename(resim_yolu))
                     return os.path.join(onizleme_klasoru, f"{ad}_seffaf.png")
                 elif yontem.startswith("3"):

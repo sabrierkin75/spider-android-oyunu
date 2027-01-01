@@ -3344,7 +3344,7 @@ class AkilliIsaretlemePopup(Popup):
         self._kare_yukle()
 
 class VideoDuzenlePopup(Popup):
-    """Android ve masaüstü uyumlu görsel önizlemeli video kesme, kırpma, boyutlandırma, FPS değiştirme, döndürme ve ekleme penceresi."""
+    """Android ve masaüstü uyumlu canlı ayar önizlemeli ve oynatıcılı video kesme, kırpma, boyutlandırma, FPS değiştirme, döndürme ve ekleme penceresi."""
     def __init__(self, video_yolu, log_cb=print, arka_plan_cb=None, **kwargs):
         super().__init__(**kwargs)
         self.title = "Video Düzenleme Stüdyosu"
@@ -3353,6 +3353,7 @@ class VideoDuzenlePopup(Popup):
         self.log_cb = log_cb
         self.arka_plan_cb = arka_plan_cb
         self.ek_video_yolu = None
+        self.ek_video_sure = 0.0
         self.dondur_kod = "0"
         self.dondur_secenekleri = [
             ("0", "Döndür: Yok"),
@@ -3363,17 +3364,20 @@ class VideoDuzenlePopup(Popup):
             ("5", "Dikey Ayna"),
         ]
         self.dondur_idx = 0
+        self._oynatma_ev = None
+        self._son_kare_ham = None
 
         import motor
         ilk_kare, self.fps, self.sure_sn, self.orig_w, self.orig_h = motor.video_kare_ve_bilgi_getir(video_yolu, 0.0)
         if self.sure_sn <= 0:
             self.sure_sn = 1.0
+        self._son_kare_ham = ilk_kare
 
         ana = BoxLayout(orientation="vertical", spacing=4, padding=6)
 
         self.bilgi_lbl = Label(
             text=f"{os.path.basename(video_yolu)} | {self.orig_w}x{self.orig_h} | {self.sure_sn} sn",
-            size_hint_y=None, height="24dp", font_size="11.5sp", bold=True, color=(0.4, 0.85, 1.0, 1)
+            size_hint_y=None, height="24dp", font_size="11sp", bold=True, color=(0.4, 0.85, 1.0, 1)
         )
         ana.add_widget(self.bilgi_lbl)
 
@@ -3390,10 +3394,13 @@ class VideoDuzenlePopup(Popup):
         onizleme_kutu.add_widget(self.onizleme_img)
         ana.add_widget(onizleme_kutu)
 
-        zaman_bar = BoxLayout(size_hint_y=None, height="30dp", spacing=4)
-        self.zaman_lbl = Label(text="Önizleme: 0.0 sn", size_hint_x=0.36, font_size="11sp", bold=True)
-        self.zaman_sld = Slider(min=0.0, max=max(0.1, self.sure_sn), value=0.0, step=0.1, size_hint_x=0.64)
+        zaman_bar = BoxLayout(size_hint_y=None, height="32dp", spacing=4)
+        self.btn_oynat = Button(text="Oynat", size_hint_x=0.22, font_size="11sp", bold=True, background_color=(0.20, 0.50, 0.80, 1))
+        self.btn_oynat.bind(on_release=self._oynat_durdur_toggle)
+        self.zaman_lbl = Label(text="0.0 sn", size_hint_x=0.22, font_size="11sp", bold=True)
+        self.zaman_sld = Slider(min=0.0, max=max(0.1, self.sure_sn), value=0.0, step=0.1, size_hint_x=0.56)
         self.zaman_sld.bind(value=self._onizleme_zaman_degisti)
+        zaman_bar.add_widget(self.btn_oynat)
         zaman_bar.add_widget(self.zaman_lbl)
         zaman_bar.add_widget(self.zaman_sld)
         ana.add_widget(zaman_bar)
@@ -3403,6 +3410,8 @@ class VideoDuzenlePopup(Popup):
         self.inp_bas = TextInput(text="0.0", multiline=False, input_filter="float", size_hint_x=0.28)
         kes_bar.add_widget(Label(text="Bitir (sn):", size_hint_x=0.22, font_size="11sp"))
         self.inp_bit = TextInput(text=str(self.sure_sn), multiline=False, input_filter="float", size_hint_x=0.28)
+        self.inp_bas.bind(text=lambda *a: self._zaman_siniri_guncelle(baslangic_degisti=True))
+        self.inp_bit.bind(text=lambda *a: self._zaman_siniri_guncelle(baslangic_degisti=False))
         kes_bar.add_widget(self.inp_bas)
         kes_bar.add_widget(self.inp_bit)
         ana.add_widget(kes_bar)
@@ -3415,13 +3424,16 @@ class VideoDuzenlePopup(Popup):
         self.inp_sag = TextInput(hint_text="Sağ", text="0", multiline=False, input_filter="int", size_hint_x=0.22)
 
         for ti in (self.inp_ust, self.inp_alt, self.inp_sol, self.inp_sag):
-            ti.bind(text=lambda *a: self._onizleme_guncelle())
+            ti.bind(text=lambda *a: self._ayar_degisti())
             kirp_bar.add_widget(ti)
         ana.add_widget(kirp_bar)
+
         boyut_bar = BoxLayout(size_hint_y=None, height="30dp", spacing=3)
         boyut_bar.add_widget(Label(text="Boyut:", size_hint_x=0.14, font_size="10.5sp", bold=True))
         self.inp_genislik = TextInput(hint_text=f"G({self.orig_w})", text="", multiline=False, input_filter="int", size_hint_x=0.20)
         self.inp_yukseklik = TextInput(hint_text=f"Y({self.orig_h})", text="", multiline=False, input_filter="int", size_hint_x=0.20)
+        self.inp_genislik.bind(text=lambda *a: self._ayar_degisti())
+        self.inp_yukseklik.bind(text=lambda *a: self._ayar_degisti())
 
         btn_720 = Button(text="720p", size_hint_x=0.12, font_size="10sp", background_color=(0.24, 0.42, 0.58, 1))
         btn_1080 = Button(text="1080p", size_hint_x=0.13, font_size="10sp", background_color=(0.24, 0.42, 0.58, 1))
@@ -3443,6 +3455,7 @@ class VideoDuzenlePopup(Popup):
                 else:
                     self.inp_genislik.text = ""
                     self.inp_yukseklik.text = str(mod)
+            self._ayar_degisti()
 
         btn_720.bind(on_release=lambda *a: _hazir_boyut_ayarla(720))
         btn_1080.bind(on_release=lambda *a: _hazir_boyut_ayarla(1080))
@@ -3463,6 +3476,7 @@ class VideoDuzenlePopup(Popup):
         self.btn_ekle = Button(text="+ Video Ekle", size_hint_x=0.43, font_size="10.5sp", background_color=(0.20, 0.48, 0.72, 1))
 
         self.btn_dondur.bind(on_release=self._dondur_degistir)
+        self.inp_fps.bind(text=lambda *a: self._ayar_degisti())
         self.btn_ekle.bind(on_release=self._ek_video_sec)
 
         arac_bar.add_widget(self.btn_dondur)
@@ -3487,17 +3501,83 @@ class VideoDuzenlePopup(Popup):
         else:
             self.bilgi_lbl.text = "HATA: Video karesi okunamadı!"
 
+    def on_dismiss(self):
+        self._oynatmayi_durdur()
+        super().on_dismiss()
+
+    def _oynatmayi_durdur(self):
+        if self._oynatma_ev is not None:
+            self._oynatma_ev.cancel()
+            self._oynatma_ev = None
+        self.btn_oynat.text = "Oynat"
+        self.btn_oynat.background_color = (0.20, 0.50, 0.80, 1)
+
+    def _oynat_durdur_toggle(self, *a):
+        if self._oynatma_ev is not None:
+            self._oynatmayi_durdur()
+            return
+
+        bas, bit = self._aktif_zaman_araligi()
+        if self.zaman_sld.value < bas or self.zaman_sld.value >= bit:
+            self.zaman_sld.value = bas
+
+        self.btn_oynat.text = "Durdur"
+        self.btn_oynat.background_color = (0.85, 0.45, 0.12, 1)
+        self._oynatma_ev = Clock.schedule_interval(self._oynatma_adimi, 0.12)
+
+    def _oynatma_adimi(self, dt):
+        bas, bit = self._aktif_zaman_araligi()
+        try:
+            hedef_fps = float(self.inp_fps.text) if self.inp_fps.text.strip() else self.fps
+            hedef_fps = max(1.0, min(60.0, hedef_fps))
+        except ValueError:
+            hedef_fps = self.fps
+
+        adim = max(0.08, 1.0 / min(12.0, hedef_fps))
+        yeni_zaman = round(self.zaman_sld.value + adim, 2)
+        if yeni_zaman > bit:
+            yeni_zaman = bas
+        self.zaman_sld.value = yeni_zaman
+
+    def _aktif_zaman_araligi(self):
+        try:
+            bas = max(0.0, min(self.sure_sn, float(self.inp_bas.text or 0.0)))
+        except ValueError:
+            bas = 0.0
+        try:
+            bit = max(bas + 0.1, min(self.sure_sn, float(self.inp_bit.text or self.sure_sn)))
+        except ValueError:
+            bit = self.sure_sn
+        return bas, bit
+
+    def _zaman_siniri_guncelle(self, baslangic_degisti=True):
+        bas, bit = self._aktif_zaman_araligi()
+        self.zaman_sld.min = bas
+        self.zaman_sld.max = max(bas + 0.1, bit + self.ek_video_sure)
+        if baslangic_degisti:
+            self.zaman_sld.value = bas
+        elif self.zaman_sld.value > self.zaman_sld.max:
+            self.zaman_sld.value = bit
+        self._ayar_degisti()
+
+    def _ayar_degisti(self):
+        if self._son_kare_ham is not None:
+            bas, bit = self._aktif_zaman_araligi()
+            ek_mi = bool(self.ek_video_yolu and self.zaman_sld.value > bit)
+            self._kareyi_ekrana_bas(self._son_kare_ham, ek_video_mi=ek_mi)
+
     def _onizleme_zaman_degisti(self, inst, val):
-        self.zaman_lbl.text = f"Önizleme: {val:.1f} sn"
+        self.zaman_lbl.text = f"{val:.1f} sn"
         self._onizleme_guncelle()
 
     def _dondur_degistir(self, *a):
         self.dondur_idx = (self.dondur_idx + 1) % len(self.dondur_secenekleri)
         self.dondur_kod, yazi = self.dondur_secenekleri[self.dondur_idx]
         self.btn_dondur.text = yazi
-        self._onizleme_guncelle()
+        self._ayar_degisti()
 
     def _ek_video_sec(self, *a):
+        self._oynatmayi_durdur()
         DosyaSeciciPopup(
             secim_modu="dosya",
             filtre=["*.mp4", "*.avi", "*.mov", "*.mkv", "*.webm"],
@@ -3505,38 +3585,86 @@ class VideoDuzenlePopup(Popup):
         ).open()
 
     def _ek_video_secildi(self, yol):
+        import motor
         self.ek_video_yolu = yol
+        _, _, ek_sure, _, _ = motor.video_kare_ve_bilgi_getir(yol, 0.0)
+        self.ek_video_sure = max(0.0, ek_sure)
         self.btn_ekle.text = f"+ {os.path.basename(yol)}"
         self.btn_ekle.background_color = (0.18, 0.62, 0.42, 1)
+        self._zaman_siniri_guncelle(baslangic_degisti=False)
 
     def _onizleme_guncelle(self):
         import motor
-        frame, _, _, _, _ = motor.video_kare_ve_bilgi_getir(self.video_yolu, self.zaman_sld.value)
+        bas, bit = self._aktif_zaman_araligi()
+        anlik_sn = self.zaman_sld.value
+
+        if self.ek_video_yolu and anlik_sn > bit:
+            ek_zaman = max(0.0, anlik_sn - bit)
+            frame, _, _, _, _ = motor.video_kare_ve_bilgi_getir(self.ek_video_yolu, ek_zaman)
+            if frame is not None:
+                self._son_kare_ham = frame
+                self._kareyi_ekrana_bas(frame, ek_video_mi=True)
+            return
+
+        frame, _, _, _, _ = motor.video_kare_ve_bilgi_getir(self.video_yolu, anlik_sn)
         if frame is not None:
-            self._kareyi_ekrana_bas(frame)
+            self._son_kare_ham = frame
+            self._kareyi_ekrana_bas(frame, ek_video_mi=False)
 
-    def _kareyi_ekrana_bas(self, frame):
+    def _kareyi_ekrana_bas(self, frame, ek_video_mi=False):
         import motor
-        h, w = frame.shape[:2]
-        try:
-            u = max(0, min(h - 2, int(self.inp_ust.text or 0)))
-            a = max(u + 2, h - max(0, int(self.inp_alt.text or 0)))
-            s = max(0, min(w - 2, int(self.inp_sol.text or 0)))
-            sg = max(s + 2, w - max(0, int(self.inp_sag.text or 0)))
-            frame = frame[u:a, s:sg]
-        except ValueError:
-            pass
+        if not ek_video_mi:
+            h, w = frame.shape[:2]
+            try:
+                u = max(0, min(h - 2, int(self.inp_ust.text or 0)))
+                a = max(u + 2, h - max(0, int(self.inp_alt.text or 0)))
+                s = max(0, min(w - 2, int(self.inp_sol.text or 0)))
+                sg = max(s + 2, w - max(0, int(self.inp_sag.text or 0)))
+                frame = frame[u:a, s:sg]
+            except ValueError:
+                pass
 
-        if self.dondur_kod == "1":
-            frame = motor.cv2.rotate(frame, motor.cv2.ROTATE_90_COUNTERCLOCKWISE)
-        elif self.dondur_kod == "2":
-            frame = motor.cv2.rotate(frame, motor.cv2.ROTATE_90_CLOCKWISE)
-        elif self.dondur_kod == "3":
-            frame = motor.cv2.rotate(frame, motor.cv2.ROTATE_180)
-        elif self.dondur_kod == "4":
-            frame = motor.cv2.flip(frame, 1)
-        elif self.dondur_kod == "5":
-            frame = motor.cv2.flip(frame, 0)
+            if self.dondur_kod == "1":
+                frame = motor.cv2.rotate(frame, motor.cv2.ROTATE_90_COUNTERCLOCKWISE)
+            elif self.dondur_kod == "2":
+                frame = motor.cv2.rotate(frame, motor.cv2.ROTATE_90_CLOCKWISE)
+            elif self.dondur_kod == "3":
+                frame = motor.cv2.rotate(frame, motor.cv2.ROTATE_180)
+            elif self.dondur_kod == "4":
+                frame = motor.cv2.flip(frame, 1)
+            elif self.dondur_kod == "5":
+                frame = motor.cv2.flip(frame, 0)
+
+        ham_h, ham_w = frame.shape[:2]
+        try:
+            yw = int(self.inp_genislik.text) if self.inp_genislik.text.strip() else 0
+            yh = int(self.inp_yukseklik.text) if self.inp_yukseklik.text.strip() else 0
+        except ValueError:
+            yw, yh = 0, 0
+
+        if yw > 0 and yh > 0:
+            hedef_w, hedef_h = yw, yh
+        elif yw > 0:
+            hedef_w = yw
+            hedef_h = max(2, int(round(ham_h * (yw / float(ham_w)))))
+        elif yh > 0:
+            hedef_h = yh
+            hedef_w = max(2, int(round(ham_w * (yh / float(ham_h)))))
+        else:
+            hedef_w, hedef_h = ham_w, ham_h
+
+        hedef_w = hedef_w if hedef_w % 2 == 0 else max(2, hedef_w - 1)
+        hedef_h = hedef_h if hedef_h % 2 == 0 else max(2, hedef_h - 1)
+
+        if frame.shape[1] != hedef_w or frame.shape[0] != hedef_h:
+            interp = motor.cv2.INTER_AREA if hedef_w < frame.shape[1] else motor.cv2.INTER_CUBIC
+            frame = motor.cv2.resize(frame, (hedef_w, hedef_h), interpolation=interp)
+
+        bas, bit = self._aktif_zaman_araligi()
+        toplam_sure = round((bit - bas) + self.ek_video_sure, 1)
+        fps_bilgi = self.inp_fps.text.strip() or f"{int(round(self.fps))}"
+        etiket_ek = " [Ek Video]" if ek_video_mi else ""
+        self.bilgi_lbl.text = f"Çıktı: {hedef_w}x{hedef_h} | {fps_bilgi} FPS | Süre: {toplam_sure} sn{etiket_ek}"
 
         rgb = motor.cv2.cvtColor(frame, motor.cv2.COLOR_BGR2RGB)
         rgb = motor.cv2.flip(rgb, 0)
@@ -3546,6 +3674,7 @@ class VideoDuzenlePopup(Popup):
         self.onizleme_img.texture = tex
 
     def _kaydet_baslat(self, *a):
+        self._oynatmayi_durdur()
         import threading
         import motor
         try:

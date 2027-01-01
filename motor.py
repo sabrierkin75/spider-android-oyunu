@@ -68,8 +68,51 @@ def _kenar_hare_temizle(bgr, alpha, hedef_rgb=None, tiras_px=1):
 
     return temiz_bgr, yeni_alpha
 
-def resim_parlayan_nesne_seffaf_yap(dosya_yolu, kayit_klasoru, esik=35, yumusatma=45, log_cb=print, tiras_px=1):
-    """Karanlık zeminde parlayan (biyolüminesans) nesneleri ince damarları koruyarak şeffaflaştırır."""
+def _zemin_gucu_hesapla(bgr, hedef_renk):
+    """Seçilen hedef renge yakınlığı ve baskın renk kanalı gücünü (0..255) hesaplar."""
+    hr, hg, hb = [float(c) for c in hedef_renk[:3]]
+    b, g, r = cv2.split(bgr.astype(np.float32))
+
+    renk_farki = np.sqrt((r - hr) ** 2 + (g - hg) ** 2 + (b - hb) ** 2)
+    renk_yakinligi = np.clip(255.0 - (renk_farki * 0.65), 0, 255)
+
+    if hr >= hg and hr >= hb and (hr - min(hg, hb)) > 25:
+        kanal_baskinlik = np.clip(r - np.maximum(g, b * 0.85), 0, 255) * 1.4
+    elif hg >= hr and hg >= hb and (hg - min(hr, hb)) > 25:
+        kanal_baskinlik = np.clip(g - np.maximum(r, b * 0.85), 0, 255) * 1.4
+    elif hb >= hr and hb >= hg and (hb - min(hr, hg)) > 25:
+        kanal_baskinlik = np.clip(b - np.maximum(r, g * 0.85), 0, 255) * 1.4
+    else:
+        kanal_baskinlik = np.max(bgr.astype(np.float32), axis=2) * 0.85
+
+    return np.maximum(renk_yakinligi, kanal_baskinlik)
+
+
+def _despill_kenar_yansima_temizle(bgr, alfa, hedef_renk):
+    """Yarı şeffaf kenarlarda kalan arka plan renk yansımasını (yeşil/mavi/kırmızı halo) nötrleştirir."""
+    hr, hg, hb = [float(c) for c in hedef_renk[:3]]
+    if max(hr, hg, hb) - min(hr, hg, hb) <= 25:
+        return bgr
+
+    yansima_mask = (alfa > 0) & (alfa < 245)
+    if not np.any(yansima_mask):
+        return bgr
+
+    sonuc = bgr.astype(np.float32)
+    b, g, r = sonuc[:, :, 0], sonuc[:, :, 1], sonuc[:, :, 2]
+
+    if hg >= hr and hg >= hb:
+        g[yansima_mask] = np.minimum(g[yansima_mask], np.maximum(r[yansima_mask], b[yansima_mask]))
+    elif hb >= hr and hb >= hg:
+        b[yansima_mask] = np.minimum(b[yansima_mask], np.maximum(r[yansima_mask], g[yansima_mask]))
+    elif hr >= hg and hr >= hb:
+        r[yansima_mask] = np.minimum(r[yansima_mask], np.maximum(g[yansima_mask], b[yansima_mask]))
+
+    return np.clip(sonuc, 0, 255).astype(np.uint8)
+
+
+def resim_parlayan_nesne_seffaf_yap(dosya_yolu, kayit_klasoru, hedef_renk=(0, 140, 255), esik=35, yumusatma=45, log_cb=print, tiras_px=1):
+    """Karanlık zeminde parlayan nesneleri seçilen renge duyarlı olarak ince damarları koruyarak şeffaflaştırır."""
     try:
         resim = cv2_oku_guvenli(dosya_yolu, cv2.IMREAD_UNCHANGED)
         if resim is None:
@@ -82,10 +125,7 @@ def resim_parlayan_nesne_seffaf_yap(dosya_yolu, kayit_klasoru, esik=35, yumusatm
         else:
             bgr = resim
 
-        b, g, r = cv2.split(bgr.astype(np.float32))
-        mavi_baskinlik = np.clip(b - np.maximum(r, g * 0.85), 0, 255)
-        parlaklik = np.max(bgr.astype(np.float32), axis=2)
-        ham_alfa = np.maximum(mavi_baskinlik * 1.4, parlaklik * 0.75)
+        ham_alfa = _zemin_gucu_hesapla(bgr, hedef_renk)
 
         bolen = max(1.0, (255.0 - float(esik) - float(yumusatma)))
         alfa = (ham_alfa - float(esik)) * (255.0 / bolen)
@@ -124,6 +164,68 @@ def resim_parlayan_nesne_seffaf_yap(dosya_yolu, kayit_klasoru, esik=35, yumusatm
         dosya_adi, _ = os.path.splitext(os.path.basename(dosya_yolu))
         cv2_yaz_guvenli(os.path.join(kayit_klasoru, f"{dosya_adi}_seffaf.png"), son_resim)
         log_cb(f" — Parlayan Nesne Şeffaflaştırıldı: {os.path.basename(dosya_yolu)}")
+        return True
+    except Exception as e:
+        log_cb(f" — Hata ({os.path.basename(dosya_yolu)}): {e}")
+        return False
+
+
+def resim_parlayan_arka_plan_seffaf_yap(dosya_yolu, kayit_klasoru, hedef_renk=(0, 255, 0), esik=35, yumusatma=45, log_cb=print, tiras_px=1):
+    """Seçilen renge ve parlaklığa göre yumuşak geçişle arka planı şeffaflaştırıp ön nesneyi despill ile korur."""
+    try:
+        resim = cv2_oku_guvenli(dosya_yolu, cv2.IMREAD_UNCHANGED)
+        if resim is None:
+            return False
+
+        if resim.ndim == 2:
+            bgr = cv2.cvtColor(resim, cv2.COLOR_GRAY2BGR)
+        elif resim.ndim == 3 and resim.shape[-1] == 4:
+            bgr = resim[:, :, :3]
+        else:
+            bgr = resim
+
+        ham_zemin_gucu = _zemin_gucu_hesapla(bgr, hedef_renk)
+
+        bolen = max(1.0, (255.0 - float(esik) - float(yumusatma)))
+        arka_plan_alfa = (ham_zemin_gucu - float(esik)) * (255.0 / bolen)
+        arka_plan_alfa = np.clip(arka_plan_alfa, 0, 255).astype(np.uint8)
+
+        alfa = 255 - arka_plan_alfa
+
+        _, ikili_maske = cv2.threshold(alfa, 25, 255, cv2.THRESH_BINARY)
+        cekirdek_bagla = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+        birlesik_maske = cv2.morphologyEx(ikili_maske, cv2.MORPH_CLOSE, cekirdek_bagla)
+
+        konturlar, _ = cv2.findContours(birlesik_maske, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if konturlar:
+            en_buyuk_kontur = max(konturlar, key=cv2.contourArea)
+            guvenli_alan = np.zeros_like(alfa)
+            cv2.drawContours(guvenli_alan, [en_buyuk_kontur], -1, 255, thickness=cv2.FILLED)
+
+            cekirdek_genislet = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+            guvenli_alan = cv2.dilate(guvenli_alan, cekirdek_genislet, iterations=1)
+            guvenli_alan = cv2.GaussianBlur(guvenli_alan, (15, 15), 0)
+            alfa = cv2.bitwise_and(alfa, guvenli_alan)
+
+        adim = max(0, int(tiras_px))
+        if adim > 0:
+            _, kati_maske = cv2.threshold(alfa, 140, 255, cv2.THRESH_BINARY)
+            koruma_cekirdek = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+            kalin_govde = cv2.morphologyEx(kati_maske, cv2.MORPH_OPEN, koruma_cekirdek)
+            kalin_govde = cv2.dilate(kalin_govde, koruma_cekirdek, iterations=1)
+
+            boyut = adim * 2 + 1
+            cekirdek_tiras = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (boyut, boyut))
+            tirasli_alfa = cv2.erode(alfa, cekirdek_tiras, iterations=1)
+            alfa = np.where(kalin_govde > 0, tirasli_alfa, alfa).astype(np.uint8)
+
+        alfa = cv2.GaussianBlur(alfa, (3, 3), 0)
+        temiz_bgr = _despill_kenar_yansima_temizle(bgr, alfa, hedef_renk)
+        son_resim = cv2.merge([temiz_bgr[:, :, 0], temiz_bgr[:, :, 1], temiz_bgr[:, :, 2], alfa])
+
+        dosya_adi, _ = os.path.splitext(os.path.basename(dosya_yolu))
+        cv2_yaz_guvenli(os.path.join(kayit_klasoru, f"{dosya_adi}_seffaf.png"), son_resim)
+        log_cb(f" — Renk Duyarlı Ters Biyolüminesans Tamamlandı: {os.path.basename(dosya_yolu)}")
         return True
     except Exception as e:
         log_cb(f" — Hata ({os.path.basename(dosya_yolu)}): {e}")
