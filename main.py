@@ -453,20 +453,37 @@ class CreatureOverlayApp(App):
 
     def rebuild_toggle_button(self):
         self.toggle_layer.clear_widgets()
+        is_landscape = Window.width > Window.height
+
+        if is_landscape:
+            btn_w, btn_h = 0.085, 0.12
+            pos_h = {'right': 0.99, 'top': 0.985}
+            icon_size = max(44, int(Window.height * 0.08))
+        else:
+            btn_w, btn_h = 0.15, 0.08
+            pos_h = {'x': 0.80, 'y': 0.90}
+            icon_size = 110
+
         self.toggle_btn = Button(
-            text="", size_hint=(0.15, 0.08), pos_hint={'x': 0.8, 'y': 0.90},
+            text="", size_hint=(btn_w, btn_h), pos_hint=pos_h,
             background_color=(0.2, 0.25, 0.33, 1), on_press=self.toggle_ui_visibility
         )
-        icon_size = 120
         with self.toggle_btn.canvas.after:
             Color(1, 1, 1, 1)
             icon_path = "eye.png" if self.ui_visible else "close.png"
             if os.path.exists(icon_path):
-                self.toggle_btn.icon_rect = Rectangle(texture=CoreImage(icon_path).texture, size=(icon_size, icon_size), pos=(0, 0))
+                self.toggle_btn.icon_rect = Rectangle(
+                    texture=CoreImage(icon_path).texture,
+                    size=(icon_size, icon_size),
+                    pos=(0, 0)
+                )
 
         def _update_toggle_icon(instance, value):
             if hasattr(instance, 'icon_rect'):
-                instance.icon_rect.pos = (instance.x + (instance.width - icon_size) / 2, instance.y + (instance.height - icon_size) / 2)
+                instance.icon_rect.pos = (
+                    instance.x + (instance.width - icon_size) / 2,
+                    instance.y + (instance.height - icon_size) / 2
+                )
 
         self.toggle_btn.bind(pos=_update_toggle_icon, size=_update_toggle_icon)
         self.toggle_layer.add_widget(self.toggle_btn)
@@ -480,8 +497,9 @@ class CreatureOverlayApp(App):
 
             self.mini_demo_label = Label(
                 text=f"DEMO : [color={hab_hex}][b]{current_demo_hab}[/b][/color] ({kalan_sure} sn)",
-                size_hint=(0.65, 0.06), pos_hint={'x': 0.04, 'y': 0.91},
-                font_size='16sp', color=(0.95, 0.75, 0.15, 1), bold=True, markup=True
+                size_hint=(0.45 if is_landscape else 0.65, 0.08 if is_landscape else 0.06),
+                pos_hint={'x': 0.03, 'top': 0.98} if is_landscape else {'x': 0.04, 'y': 0.91},
+                font_size='15sp', color=(0.95, 0.75, 0.15, 1), bold=True, markup=True
             )
             with self.mini_demo_label.canvas.before:
                 Color(0.05, 0.05, 0.05, 0.65)
@@ -495,14 +513,21 @@ class CreatureOverlayApp(App):
             self.toggle_layer.add_widget(self.mini_demo_label)
         else:
             self.mini_demo_label = None
+
     def rebuild_ui(self):
         self.ui_layer.clear_widgets()
         if not self.ui_visible:
             return
-        btn_h = 0.050
+        is_landscape = Window.width > Window.height
+        btn_h = 0.072 if is_landscape else 0.050
 
-        def create_visual_button(text, bg_color, y_pos, on_press_callback):
-            btn = Button(text=text, size_hint=(0.6, btn_h), pos_hint={'x': 0.2, 'y': y_pos}, font_size='15sp', background_color=(0, 0, 0, 0), markup=True)
+        def create_visual_button(text, bg_color, y_pos, on_press_callback, x_pos=0.2, w_hint=0.6, custom_h=None):
+            h_val = custom_h if custom_h is not None else btn_h
+            btn = Button(
+                text=text, size_hint=(w_hint, h_val), pos_hint={'x': x_pos, 'y': y_pos},
+                font_size='14.5sp' if is_landscape else '15sp',
+                background_color=(0, 0, 0, 0), markup=True
+            )
             with btn.canvas.before:
                 Color(*bg_color)
                 btn.bg_rect = RoundedRectangle(pos=btn.pos, size=btn.size, radius=[12])
@@ -514,10 +539,10 @@ class CreatureOverlayApp(App):
             btn.bind(pos=_update_rect, size=_update_rect)
 
             def _animate_press(instance):
-                anim = Animation(size_hint_y=btn_h * 0.88, duration=0.06, t='out_quad')
+                anim = Animation(size_hint_y=h_val * 0.88, duration=0.06, t='out_quad')
 
                 def _on_anim_complete(*args):
-                    anim_back = Animation(size_hint_y=btn_h, duration=0.06, t='in_quad')
+                    anim_back = Animation(size_hint_y=h_val, duration=0.06, t='in_quad')
                     anim_back.bind(on_complete=lambda *x: on_press_callback(instance))
                     anim_back.start(instance)
 
@@ -546,8 +571,10 @@ class CreatureOverlayApp(App):
                 status_color = (0.93, 0.26, 0.26, 1) if self.spider_active else (0.13, 0.77, 0.36, 1)
 
             self.title_label = Label(
-                text=title_text, size_hint=(0.8, 0.06), pos_hint={'x': 0.1, 'y': 0.8},
-                font_size='20sp', color=title_color, bold=True, markup=True
+                text=title_text,
+                size_hint=(0.65 if is_landscape else 0.8, 0.09 if is_landscape else 0.06),
+                pos_hint={'x': 0.175 if is_landscape else 0.1, 'y': 0.85 if is_landscape else 0.8},
+                font_size='19sp', color=title_color, bold=True, markup=True
             )
             with self.title_label.canvas.before:
                 Color(0.05, 0.05, 0.05, 0.5)
@@ -560,11 +587,6 @@ class CreatureOverlayApp(App):
             self.title_label.bind(pos=_update_title_bg, size=_update_title_bg)
             self.ui_layer.add_widget(self.title_label)
 
-            self.status_btn = create_visual_button(status_text, status_color, 0.64, self.toggle_spider)
-            self.status_btn.disabled = self.demo_active
-            self.status_btn.disabled_color = (0.75, 0.75, 0.75, 1)
-            self.ui_layer.add_widget(self.status_btn)
-
             if self.spider_active:
                 demo_text = "Demo Modu (Hareket Açık)"
                 demo_color = (0.45, 0.45, 0.45, 1)
@@ -572,14 +594,26 @@ class CreatureOverlayApp(App):
                 demo_text = "Demoyu Durdur" if self.demo_active else "Demo Modu"
                 demo_color = (0.9, 0.5, 0.1, 1) if self.demo_active else (0.45, 0.35, 0.85, 1)
 
-            self.demo_btn = create_visual_button(demo_text, demo_color, 0.55, self.toggle_demo_mode)
+            if is_landscape:
+                self.status_btn = create_visual_button(status_text, status_color, 0.66, self.toggle_spider, x_pos=0.14, w_hint=0.34, custom_h=0.11)
+                self.demo_btn = create_visual_button(demo_text, demo_color, 0.66, self.toggle_demo_mode, x_pos=0.52, w_hint=0.34, custom_h=0.11)
+                self.ui_layer.add_widget(create_visual_button("Ayarlar", (0.2, 0.25, 0.33, 1), 0.48, lambda x: self.switch_view("settings"), x_pos=0.14, w_hint=0.34, custom_h=0.11))
+                self.ui_layer.add_widget(create_visual_button("Hakkında", (0.2, 0.5, 0.6, 1), 0.48, lambda x: self.switch_view("about"), x_pos=0.52, w_hint=0.34, custom_h=0.11))
+                self.ui_layer.add_widget(create_visual_button("Çıkış", (0.93, 0.26, 0.26, 1), 0.28, lambda x: sys.exit(), x_pos=0.33, w_hint=0.34, custom_h=0.11))
+            else:
+                self.status_btn = create_visual_button(status_text, status_color, 0.64, self.toggle_spider)
+                self.demo_btn = create_visual_button(demo_text, demo_color, 0.55, self.toggle_demo_mode)
+                self.ui_layer.add_widget(create_visual_button("Ayarlar", (0.2, 0.25, 0.33, 1), 0.46, lambda x: self.switch_view("settings")))
+                self.ui_layer.add_widget(create_visual_button("Hakkında", (0.2, 0.5, 0.6, 1), 0.37, lambda x: self.switch_view("about")))
+                self.ui_layer.add_widget(create_visual_button("Çıkış", (0.93, 0.26, 0.26, 1), 0.28, lambda x: sys.exit()))
+
+            self.status_btn.disabled = self.demo_active
+            self.status_btn.disabled_color = (0.75, 0.75, 0.75, 1)
+            self.ui_layer.add_widget(self.status_btn)
+
             self.demo_btn.disabled = self.spider_active
             self.demo_btn.disabled_color = (0.75, 0.75, 0.75, 1)
             self.ui_layer.add_widget(self.demo_btn)
-
-            self.ui_layer.add_widget(create_visual_button("Ayarlar", (0.2, 0.25, 0.33, 1), 0.46, lambda x: self.switch_view("settings")))
-            self.ui_layer.add_widget(create_visual_button("Hakkında", (0.2, 0.5, 0.6, 1), 0.37, lambda x: self.switch_view("about")))
-            self.ui_layer.add_widget(create_visual_button("Çıkış", (0.93, 0.26, 0.26, 1), 0.28, lambda x: sys.exit()))
 
         elif self.current_view == "settings":
             self.normalize_slots_for_habitat()
@@ -595,13 +629,19 @@ class CreatureOverlayApp(App):
                 "bg_image_idx": 0, "super_speed_mult": 3.0
             })
 
-            tab_y = 0.83
-            btn_tab1 = Button(text="Genel / Çevre", size_hint=(0.41, 0.05), pos_hint={'x': 0.07, 'y': tab_y}, font_size='16sp', bold=True, background_color=(0, 0, 0, 0))
+            # Sekmeler (Yatayda göz sol üst/sağ üstte küçük olduğu için 0.89'a çıkarıldı)
+            tab_y = 0.855 if is_landscape else 0.83
+            tab_h = 0.075 if is_landscape else 0.05
+            tab1_x = 0.04 if is_landscape else 0.07
+            tab2_x = 0.455 if is_landscape else 0.52
+            tab_w = 0.405 if is_landscape else 0.41
+
+            btn_tab1 = Button(text="Genel / Çevre", size_hint=(tab_w, tab_h), pos_hint={'x': tab1_x, 'y': tab_y}, font_size='15sp', bold=True, background_color=(0, 0, 0, 0))
             with btn_tab1.canvas.before:
                 Color(*(0.13, 0.77, 0.36, 1) if self.active_settings_tab == "visual" else (0.2, 0.25, 0.33, 1))
                 btn_tab1.bg_rect = RoundedRectangle(pos=btn_tab1.pos, size=btn_tab1.size, radius=[10])
 
-            btn_tab2 = Button(text="Tür Ayarları (1-4)", size_hint=(0.41, 0.05), pos_hint={'x': 0.52, 'y': tab_y}, font_size='16sp', bold=True, background_color=(0, 0, 0, 0))
+            btn_tab2 = Button(text="Tür Ayarları (1-4)", size_hint=(tab_w, tab_h), pos_hint={'x': tab2_x, 'y': tab_y}, font_size='15sp', bold=True, background_color=(0, 0, 0, 0))
             with btn_tab2.canvas.before:
                 Color(*(0.13, 0.77, 0.36, 1) if self.active_settings_tab == "types" else (0.2, 0.25, 0.33, 1))
                 btn_tab2.bg_rect = RoundedRectangle(pos=btn_tab2.pos, size=btn_tab2.size, radius=[10])
@@ -617,26 +657,46 @@ class CreatureOverlayApp(App):
             self.ui_layer.add_widget(btn_tab1)
             self.ui_layer.add_widget(btn_tab2)
 
-            def _setup_setting_row(label, btn_m, btn_p, y_pos, bg_m_color=(0.2, 0.25, 0.33, 1), bg_p_color=(0.2, 0.25, 0.33, 1), row_h=btn_h):
-                btn_m.size_hint = (0.12, row_h)
-                btn_m.pos_hint = {'x': 0.67, 'y': y_pos}
-                btn_m.font_size = '18sp'
+            def _setup_setting_row(label, btn_m, btn_p, y_pos, bg_m_color=(0.2, 0.25, 0.33, 1), bg_p_color=(0.2, 0.25, 0.33, 1), row_h=None, col=0):
+                rh = row_h if row_h is not None else (0.072 if is_landscape else 0.046)
+                if is_landscape and col in (1, 2):
+                    base_x = 0.04 if col == 1 else 0.51
+                    lbl_w = 0.27
+                    bm_x = base_x + lbl_w + 0.01
+                    bp_x = bm_x + 0.085
+                    bw = 0.075
+                elif is_landscape:
+                    base_x = 0.04
+                    lbl_w = 0.65
+                    bm_x = 0.71
+                    bp_x = 0.84
+                    bw = 0.12
+                else:
+                    base_x = 0.07
+                    lbl_w = 0.58
+                    bm_x = 0.67
+                    bp_x = 0.81
+                    bw = 0.12
+
+                btn_m.size_hint = (bw, rh)
+                btn_m.pos_hint = {'x': bm_x, 'y': y_pos}
+                btn_m.font_size = '17sp'
                 btn_m.background_color = (0, 0, 0, 0)
 
-                btn_p.size_hint = (0.12, row_h)
-                btn_p.pos_hint = {'x': 0.81, 'y': y_pos}
-                btn_p.font_size = '18sp'
+                btn_p.size_hint = (bw, rh)
+                btn_p.pos_hint = {'x': bp_x, 'y': y_pos}
+                btn_p.font_size = '17sp'
                 btn_p.background_color = (0, 0, 0, 0)
 
-                label.size_hint = (0.58, row_h)
-                label.pos_hint = {'x': 0.07, 'y': y_pos}
-                label.font_size = '13.5sp'
+                label.size_hint = (lbl_w, rh)
+                label.pos_hint = {'x': base_x, 'y': y_pos}
+                label.font_size = '13sp' if is_landscape else '13.5sp'
                 label.halign = 'center'
                 label.valign = 'middle'
                 label.bind(size=lambda s, w: setattr(s, 'text_size', s.size))
 
                 with label.canvas.before:
-                    Color(0.05, 0.05, 0.05, 0.78)
+                    Color(0.05, 0.05, 0.05, 0.80)
                     label.bg_rect = RoundedRectangle(pos=label.pos, size=label.size, radius=[10])
                 with btn_m.canvas.before:
                     Color(*bg_m_color)
@@ -654,115 +714,206 @@ class CreatureOverlayApp(App):
                 btn_p.bind(pos=_update_bg, size=_update_bg)
 
             if self.active_settings_tab == "visual":
-                cur_y = 0.765
-                step_y = 0.056
+                if is_landscape:
+                    r_h = 0.084
+                    step = 0.098
+                    y_sol = 0.745
 
-                # 1. Sınıf Seçimi
-                hab_idx1 = self.settings.get("current_hab_idx1", 0) % len(self.habitats_list)
-                current_hab1 = self.habitats_list[hab_idx1]
-                hab_lbl = Label(text=f"Sınıf: [color=45b870][b]{current_hab1}[/b][/color] ({len(hab_folders)} Tür)", markup=True)
-                h_m, h_p = Button(text="<"), Button(text=">")
-                _setup_setting_row(hab_lbl, h_m, h_p, cur_y, row_h=0.046)
-                h_m.bind(on_press=lambda x: self.change_habitat_class_step(-1))
-                h_p.bind(on_press=lambda x: self.change_habitat_class_step(1))
-                self.ui_layer.add_widget(hab_lbl); self.ui_layer.add_widget(h_m); self.ui_layer.add_widget(h_p)
-                cur_y -= step_y
+                    hab_idx1 = self.settings.get("current_hab_idx1", 0) % len(self.habitats_list)
+                    current_hab1 = self.habitats_list[hab_idx1]
+                    hab_lbl = Label(text=f"Sınıf: [color=45b870][b]{current_hab1}[/b][/color] ({len(hab_folders)})", markup=True)
+                    h_m, h_p = Button(text="<"), Button(text=">")
+                    _setup_setting_row(hab_lbl, h_m, h_p, y_sol, row_h=r_h, col=1)
+                    h_m.bind(on_press=lambda x: self.change_habitat_class_step(-1))
+                    h_p.bind(on_press=lambda x: self.change_habitat_class_step(1))
+                    self.ui_layer.add_widget(hab_lbl); self.ui_layer.add_widget(h_m); self.ui_layer.add_widget(h_p)
+                    y_sol -= step
 
-                # 2. Aktif Tür Sayısı (1 - 4)
-                max_avail = min(4, len(hab_folders))
-                cnt_lbl = Label(text=f"Aynı Anda Tür Sayısı: [color=4dc3ff][b]{act_cnt} / {max_avail}[/b][/color]", markup=True)
-                cnt_m, cnt_p = Button(text="-"), Button(text="+")
-                _setup_setting_row(cnt_lbl, cnt_m, cnt_p, cur_y, row_h=0.046)
-                cnt_m.bind(on_press=lambda x: self.change_active_type_count(-1))
-                cnt_p.bind(on_press=lambda x: self.change_active_type_count(1))
-                self.ui_layer.add_widget(cnt_lbl); self.ui_layer.add_widget(cnt_m); self.ui_layer.add_widget(cnt_p)
-                cur_y -= step_y
+                    for s_idx in range(act_cnt):
+                        f_name = active_folders[s_idx].split("/")[-1].upper()
+                        t_lbl = Label(text=f"{s_idx + 1}. Tür: [b]{f_name}[/b]", markup=True)
+                        tm, tp = Button(text="<"), Button(text=">")
+                        _setup_setting_row(t_lbl, tm, tp, y_sol, row_h=r_h, col=1)
+                        tm.bind(on_press=lambda x, si=s_idx: self.change_slot_folder_step(si, -1))
+                        tp.bind(on_press=lambda x, si=s_idx: self.change_slot_folder_step(si, 1))
+                        self.ui_layer.add_widget(t_lbl); self.ui_layer.add_widget(tm); self.ui_layer.add_widget(tp)
+                        y_sol -= step
 
-                # 3. Aktif Türlerin Klasör Seçim Satırları (1..act_cnt)
-                for s_idx in range(act_cnt):
-                    f_name = active_folders[s_idx].split("/")[-1].upper()
-                    t_lbl = Label(text=f"{s_idx + 1}. Tür: [b]{f_name}[/b]", markup=True)
-                    tm, tp = Button(text="<"), Button(text=">")
-                    _setup_setting_row(t_lbl, tm, tp, cur_y, row_h=0.046)
-                    tm.bind(on_press=lambda x, si=s_idx: self.change_slot_folder_step(si, -1))
-                    tp.bind(on_press=lambda x, si=s_idx: self.change_slot_folder_step(si, 1))
-                    self.ui_layer.add_widget(t_lbl); self.ui_layer.add_widget(tm); self.ui_layer.add_widget(tp)
+                    y_sag = 0.745
+                    max_avail = min(4, len(hab_folders))
+                    cnt_lbl = Label(text=f"Tür Sayısı: [color=4dc3ff][b]{act_cnt}/{max_avail}[/b][/color]", markup=True)
+                    cnt_m, cnt_p = Button(text="-"), Button(text="+")
+                    _setup_setting_row(cnt_lbl, cnt_m, cnt_p, y_sag, row_h=r_h, col=2)
+                    cnt_m.bind(on_press=lambda x: self.change_active_type_count(-1))
+                    cnt_p.bind(on_press=lambda x: self.change_active_type_count(1))
+                    self.ui_layer.add_widget(cnt_lbl); self.ui_layer.add_widget(cnt_m); self.ui_layer.add_widget(cnt_p)
+                    y_sag -= step
+
+                    bg_display_text = "bg" if self.settings.get("bg_image_idx", 0) == 0 else f"Tema {self.settings.get('bg_image_idx', 0)}"
+                    bg_lbl = Label(text=f"Arka Plan: [color=e0a040][b]{bg_display_text}[/b][/color]", markup=True)
+                    bgm, bgp = Button(text="<"), Button(text=">")
+                    _setup_setting_row(bg_lbl, bgm, bgp, y_sag, (0.7, 0.5, 0.2, 1), (0.7, 0.5, 0.2, 1), row_h=r_h, col=2)
+                    bgm.bind(on_press=lambda x: self.change_bg_image_step(-1))
+                    bgp.bind(on_press=lambda x: self.change_bg_image_step(1))
+                    self.ui_layer.add_widget(bg_lbl); self.ui_layer.add_widget(bgm); self.ui_layer.add_widget(bgp)
+                    y_sag -= step
+
+                    demo_dur = self.settings.get("demo_duration", 20)
+                    dd_lbl = Label(text=f"Demo: [color=4dc3ff][b]{demo_dur} sn[/b][/color]", markup=True)
+                    ddm, ddp = Button(text="<"), Button(text=">")
+                    _setup_setting_row(dd_lbl, ddm, ddp, y_sag, (0.28, 0.22, 0.55, 1), (0.28, 0.22, 0.55, 1), row_h=r_h, col=2)
+                    ddm.bind(on_press=lambda x: self.change_demo_duration_step(-1))
+                    ddp.bind(on_press=lambda x: self.change_demo_duration_step(1))
+                    self.ui_layer.add_widget(dd_lbl); self.ui_layer.add_widget(ddm); self.ui_layer.add_widget(ddp)
+                    y_sag -= step
+
+                    btn_export = Button(text="Dışa Aktar", size_hint=(0.215, r_h), pos_hint={'x': 0.51, 'y': y_sag}, font_size='13.5sp', bold=True, background_color=(0, 0, 0, 0))
+                    btn_import = Button(text="Yükle", size_hint=(0.215, r_h), pos_hint={'x': 0.745, 'y': y_sag}, font_size='13.5sp', bold=True, background_color=(0, 0, 0, 0))
+                    with btn_export.canvas.before:
+                        btn_export.bg_color_inst = Color(0.2, 0.5, 0.7, 1)
+                        btn_export.bg_rect = RoundedRectangle(pos=btn_export.pos, size=btn_export.size, radius=(10,))
+                    with btn_import.canvas.before:
+                        btn_import.bg_color_inst = Color(0.6, 0.4, 0.2, 1)
+                        btn_import.bg_rect = RoundedRectangle(pos=btn_import.pos, size=btn_import.size, radius=(10,))
+
+                    def _upd_io(inst, val):
+                        inst.bg_rect.pos = inst.pos
+                        inst.bg_rect.size = inst.size
+
+                    btn_export.bind(pos=_upd_io, size=_upd_io, on_press=self.export_settings_saf)
+                    btn_import.bind(pos=_upd_io, size=_upd_io, on_press=self.import_settings_saf)
+                    self.ui_layer.add_widget(btn_export); self.ui_layer.add_widget(btn_import)
+                    y_sag -= step
+
+                    self.path_label = Label(
+                        text=f"[color=ffd700][b]{self._get_active_backup_path()}[/b][/color]",
+                        size_hint=(0.92, 0.075),
+                        pos_hint={'x': 0.04, 'y': 0.145},
+                        font_size='11.5sp',
+                        halign='center',
+                        valign='middle',
+                        markup=True
+                    )
+                    self.path_label.bind(size=lambda s, w: setattr(s, 'text_size', (s.width - 12, s.height)))
+
+                    def _ciz_path_arkaplan(*args):
+                        if not getattr(self, 'path_label', None):
+                            return
+                        self.path_label.canvas.before.clear()
+                        with self.path_label.canvas.before:
+                            Color(0.05, 0.05, 0.05, 0.85)
+                            RoundedRectangle(pos=self.path_label.pos, size=self.path_label.size, radius=[10])
+
+                    self.path_label.bind(pos=_ciz_path_arkaplan, size=_ciz_path_arkaplan)
+                    self.ui_layer.add_widget(self.path_label)
+                    Clock.schedule_once(_ciz_path_arkaplan, 0.05)
+
+                else:
+                    cur_y = 0.765
+                    step_y = 0.056
+
+                    hab_idx1 = self.settings.get("current_hab_idx1", 0) % len(self.habitats_list)
+                    current_hab1 = self.habitats_list[hab_idx1]
+                    hab_lbl = Label(text=f"Sınıf: [color=45b870][b]{current_hab1}[/b][/color] ({len(hab_folders)} Tür)", markup=True)
+                    h_m, h_p = Button(text="<"), Button(text=">")
+                    _setup_setting_row(hab_lbl, h_m, h_p, cur_y, row_h=0.046)
+                    h_m.bind(on_press=lambda x: self.change_habitat_class_step(-1))
+                    h_p.bind(on_press=lambda x: self.change_habitat_class_step(1))
+                    self.ui_layer.add_widget(hab_lbl); self.ui_layer.add_widget(h_m); self.ui_layer.add_widget(h_p)
                     cur_y -= step_y
 
-                # 4. Arka Plan Seçimi
-                bg_display_text = "Varsayılan (bg)" if self.settings.get("bg_image_idx", 0) == 0 else f"Tema {self.settings.get('bg_image_idx', 0)}"
-                bg_lbl = Label(text=f"Arka Plan: [color=e0a040][b]{bg_display_text}[/b][/color]", markup=True)
-                bgm, bgp = Button(text="<"), Button(text=">")
-                _setup_setting_row(bg_lbl, bgm, bgp, cur_y, (0.7, 0.5, 0.2, 1), (0.7, 0.5, 0.2, 1), row_h=0.046)
-                bgm.bind(on_press=lambda x: self.change_bg_image_step(-1))
-                bgp.bind(on_press=lambda x: self.change_bg_image_step(1))
-                self.ui_layer.add_widget(bg_lbl); self.ui_layer.add_widget(bgm); self.ui_layer.add_widget(bgp)
-                cur_y -= step_y
+                    max_avail = min(4, len(hab_folders))
+                    cnt_lbl = Label(text=f"Aynı Anda Tür Sayısı: [color=4dc3ff][b]{act_cnt} / {max_avail}[/b][/color]", markup=True)
+                    cnt_m, cnt_p = Button(text="-"), Button(text="+")
+                    _setup_setting_row(cnt_lbl, cnt_m, cnt_p, cur_y, row_h=0.046)
+                    cnt_m.bind(on_press=lambda x: self.change_active_type_count(-1))
+                    cnt_p.bind(on_press=lambda x: self.change_active_type_count(1))
+                    self.ui_layer.add_widget(cnt_lbl); self.ui_layer.add_widget(cnt_m); self.ui_layer.add_widget(cnt_p)
+                    cur_y -= step_y
 
-                # 5. Demo Süresi
-                demo_dur = self.settings.get("demo_duration", 20)
-                dd_lbl = Label(text=f"Demo Süresi: [color=4dc3ff][b]{demo_dur} sn[/b][/color]", markup=True)
-                ddm, ddp = Button(text="<"), Button(text=">")
-                _setup_setting_row(dd_lbl, ddm, ddp, cur_y, (0.28, 0.22, 0.55, 1), (0.28, 0.22, 0.55, 1), row_h=0.046)
-                ddm.bind(on_press=lambda x: self.change_demo_duration_step(-1))
-                ddp.bind(on_press=lambda x: self.change_demo_duration_step(1))
-                self.ui_layer.add_widget(dd_lbl); self.ui_layer.add_widget(ddm); self.ui_layer.add_widget(ddp)
-                cur_y -= step_y
+                    for s_idx in range(act_cnt):
+                        f_name = active_folders[s_idx].split("/")[-1].upper()
+                        t_lbl = Label(text=f"{s_idx + 1}. Tür: [b]{f_name}[/b]", markup=True)
+                        tm, tp = Button(text="<"), Button(text=">")
+                        _setup_setting_row(t_lbl, tm, tp, cur_y, row_h=0.046)
+                        tm.bind(on_press=lambda x, si=s_idx: self.change_slot_folder_step(si, -1))
+                        tp.bind(on_press=lambda x, si=s_idx: self.change_slot_folder_step(si, 1))
+                        self.ui_layer.add_widget(t_lbl); self.ui_layer.add_widget(tm); self.ui_layer.add_widget(tp)
+                        cur_y -= step_y
 
-                # 6. Dışa Aktar / Yükle
-                btn_export = Button(text="Dışa Aktar", size_hint=(0.41, 0.044), pos_hint={'x': 0.07, 'y': cur_y}, font_size='14sp', bold=True, background_color=(0, 0, 0, 0))
-                btn_import = Button(text="Yükle", size_hint=(0.41, 0.044), pos_hint={'x': 0.52, 'y': cur_y}, font_size='14sp', bold=True, background_color=(0, 0, 0, 0))
-                with btn_export.canvas.before:
-                    btn_export.bg_color_inst = Color(0.2, 0.5, 0.7, 1)
-                    btn_export.bg_rect = RoundedRectangle(pos=btn_export.pos, size=btn_export.size, radius=(12,))
-                with btn_import.canvas.before:
-                    btn_import.bg_color_inst = Color(0.6, 0.4, 0.2, 1)
-                    btn_import.bg_rect = RoundedRectangle(pos=btn_import.pos, size=btn_import.size, radius=(12,))
+                    bg_display_text = "Varsayılan (bg)" if self.settings.get("bg_image_idx", 0) == 0 else f"Tema {self.settings.get('bg_image_idx', 0)}"
+                    bg_lbl = Label(text=f"Arka Plan: [color=e0a040][b]{bg_display_text}[/b][/color]", markup=True)
+                    bgm, bgp = Button(text="<"), Button(text=">")
+                    _setup_setting_row(bg_lbl, bgm, bgp, cur_y, (0.7, 0.5, 0.2, 1), (0.7, 0.5, 0.2, 1), row_h=0.046)
+                    bgm.bind(on_press=lambda x: self.change_bg_image_step(-1))
+                    bgp.bind(on_press=lambda x: self.change_bg_image_step(1))
+                    self.ui_layer.add_widget(bg_lbl); self.ui_layer.add_widget(bgm); self.ui_layer.add_widget(bgp)
+                    cur_y -= step_y
 
-                def _upd_io(inst, val):
-                    inst.bg_rect.pos = inst.pos
-                    inst.bg_rect.size = inst.size
+                    demo_dur = self.settings.get("demo_duration", 20)
+                    dd_lbl = Label(text=f"Demo Süresi: [color=4dc3ff][b]{demo_dur} sn[/b][/color]", markup=True)
+                    ddm, ddp = Button(text="<"), Button(text=">")
+                    _setup_setting_row(dd_lbl, ddm, ddp, cur_y, (0.28, 0.22, 0.55, 1), (0.28, 0.22, 0.55, 1), row_h=0.046)
+                    ddm.bind(on_press=lambda x: self.change_demo_duration_step(-1))
+                    ddp.bind(on_press=lambda x: self.change_demo_duration_step(1))
+                    self.ui_layer.add_widget(dd_lbl); self.ui_layer.add_widget(ddm); self.ui_layer.add_widget(ddp)
+                    cur_y -= step_y
 
-                btn_export.bind(pos=_upd_io, size=_upd_io, on_press=self.export_settings_saf)
-                btn_import.bind(pos=_upd_io, size=_upd_io, on_press=self.import_settings_saf)
-                self.ui_layer.add_widget(btn_export); self.ui_layer.add_widget(btn_import)
+                    btn_export = Button(text="Dışa Aktar", size_hint=(0.41, 0.044), pos_hint={'x': 0.07, 'y': cur_y}, font_size='14sp', bold=True, background_color=(0, 0, 0, 0))
+                    btn_import = Button(text="Yükle", size_hint=(0.41, 0.044), pos_hint={'x': 0.52, 'y': cur_y}, font_size='14sp', bold=True, background_color=(0, 0, 0, 0))
+                    with btn_export.canvas.before:
+                        btn_export.bg_color_inst = Color(0.2, 0.5, 0.7, 1)
+                        btn_export.bg_rect = RoundedRectangle(pos=btn_export.pos, size=btn_export.size, radius=(12,))
+                    with btn_import.canvas.before:
+                        btn_import.bg_color_inst = Color(0.6, 0.4, 0.2, 1)
+                        btn_import.bg_rect = RoundedRectangle(pos=btn_import.pos, size=btn_import.size, radius=(12,))
 
-                # 7. Satır: Ayar Dosyası Kayıt Yolu Kutusu (Çizim Sırası Garantili)
-                self.path_label = Label(
-                    text=f"[color=aaaaaa][b]Kayıt Yeri :[/b][/color]\n[color=ffd700][b]{self._get_active_backup_path()}[/b][/color]",
-                    size_hint=(0.86, 0.052),
-                    pos_hint={'x': 0.07, 'y': cur_y - 0.058},
-                    font_size='11.5sp',
-                    halign='center',
-                    valign='middle',
-                    markup=True
-                )
-                self.path_label.bind(size=lambda s, w: setattr(s, 'text_size', (s.width - 16, s.height)))
+                    def _upd_io(inst, val):
+                        inst.bg_rect.pos = inst.pos
+                        inst.bg_rect.size = inst.size
 
-                def _ciz_path_arkaplan(*args):
-                    if not getattr(self, 'path_label', None):
-                        return
-                    self.path_label.canvas.before.clear()
-                    with self.path_label.canvas.before:
-                        Color(0.05, 0.05, 0.05, 0.88)
-                        RoundedRectangle(pos=self.path_label.pos, size=self.path_label.size, radius=[10])
+                    btn_export.bind(pos=_upd_io, size=_upd_io, on_press=self.export_settings_saf)
+                    btn_import.bind(pos=_upd_io, size=_upd_io, on_press=self.import_settings_saf)
+                    self.ui_layer.add_widget(btn_export); self.ui_layer.add_widget(btn_import)
 
-                self.path_label.bind(pos=_ciz_path_arkaplan, size=_ciz_path_arkaplan)
-                self.ui_layer.add_widget(self.path_label)
-                Clock.schedule_once(_ciz_path_arkaplan, 0.05)
+                    self.path_label = Label(
+                        text=f"[color=aaaaaa][b]Kayıt Yeri :[/b][/color]\n[color=ffd700][b]{self._get_active_backup_path()}[/b][/color]",
+                        size_hint=(0.86, 0.052),
+                        pos_hint={'x': 0.07, 'y': cur_y - 0.058},
+                        font_size='11.5sp',
+                        halign='center',
+                        valign='middle',
+                        markup=True
+                    )
+                    self.path_label.bind(size=lambda s, w: setattr(s, 'text_size', (s.width - 16, s.height)))
+
+                    def _ciz_path_arkaplan_v(*args):
+                        if not getattr(self, 'path_label', None):
+                            return
+                        self.path_label.canvas.before.clear()
+                        with self.path_label.canvas.before:
+                            Color(0.05, 0.05, 0.05, 0.88)
+                            RoundedRectangle(pos=self.path_label.pos, size=self.path_label.size, radius=[10])
+
+                    self.path_label.bind(pos=_ciz_path_arkaplan_v, size=_ciz_path_arkaplan_v)
+                    self.ui_layer.add_widget(self.path_label)
+                    Clock.schedule_once(_ciz_path_arkaplan_v, 0.05)
 
             elif self.active_settings_tab == "types":
                 kisa_ad = target_folder.split("/")[-1].upper()
+                r_h = 0.130 if is_landscape else 0.050
+                ys = [0.69, 0.52, 0.35, 0.18] if is_landscape else [0.75, 0.675, 0.60, 0.525, 0.45, 0.375, 0.30, 0.225]
+
                 slot_lbl = Label(text=f"[color=45b870][b]{sel_slot + 1}. Tür: {kisa_ad}[/b][/color]", markup=True)
                 sl_m, sl_p = Button(text="<"), Button(text=">")
-                _setup_setting_row(slot_lbl, sl_m, sl_p, 0.75, (0.18, 0.48, 0.35, 1), (0.18, 0.48, 0.35, 1))
+                _setup_setting_row(slot_lbl, sl_m, sl_p, ys[0], (0.18, 0.48, 0.35, 1), (0.18, 0.48, 0.35, 1), row_h=r_h, col=1 if is_landscape else 0)
                 sl_m.bind(on_press=lambda x: self.change_selected_config_slot(-1))
                 sl_p.bind(on_press=lambda x: self.change_selected_config_slot(1))
                 self.ui_layer.add_widget(slot_lbl); self.ui_layer.add_widget(sl_m); self.ui_layer.add_widget(sl_p)
 
                 sz_lbl = Label(text=f"Boyut: {local_cfg.get('creature_size', 120)} px")
                 szm, szp = Button(text="-"), Button(text="+")
-                _setup_setting_row(sz_lbl, szm, szp, 0.675)
+                _setup_setting_row(sz_lbl, szm, szp, ys[1], row_h=r_h, col=1 if is_landscape else 0)
                 self._check_button_edge_colors_v2("creature_size", 40, 400, szm, szp, local_cfg)
                 szm.bind(on_press=lambda x: self.update_stat_live("creature_size", -10, 40, 400, sz_lbl, "Boyut: ", " px", szm, szp))
                 szp.bind(on_press=lambda x: self.update_stat_live("creature_size", 10, 40, 400, sz_lbl, "Boyut: ", " px", szm, szp))
@@ -770,7 +921,7 @@ class CreatureOverlayApp(App):
 
                 sp_lbl = Label(text=f"Hız: {local_cfg.get('move_speed', 4)}")
                 spm, spp = Button(text="-"), Button(text="+")
-                _setup_setting_row(sp_lbl, spm, spp, 0.60)
+                _setup_setting_row(sp_lbl, spm, spp, ys[2], row_h=r_h, col=1 if is_landscape else 0)
                 self._check_button_edge_colors_v2("move_speed", 1, 15, spm, spp, local_cfg)
                 spm.bind(on_press=lambda x: self.update_stat_live("move_speed", -1, 1, 15, sp_lbl, "Hız: ", "", spm, spp))
                 spp.bind(on_press=lambda x: self.update_stat_live("move_speed", 1, 1, 15, sp_lbl, "Hız: ", "", spm, spp))
@@ -778,7 +929,7 @@ class CreatureOverlayApp(App):
 
                 an_lbl = Label(text=f"Anim Hızı: {local_cfg.get('anim_speed', 80)} ms")
                 anm, anp = Button(text="-"), Button(text="+")
-                _setup_setting_row(an_lbl, anm, anp, 0.525)
+                _setup_setting_row(an_lbl, anm, anp, ys[3], row_h=r_h, col=1 if is_landscape else 0)
                 self._check_button_edge_colors_v2("anim_speed", 20, 300, anm, anp, local_cfg)
                 anm.bind(on_press=lambda x: self.update_stat_live("anim_speed", -10, 20, 300, an_lbl, "Anim Hızı: ", " ms", anm, anp))
                 anp.bind(on_press=lambda x: self.update_stat_live("anim_speed", 10, 20, 300, an_lbl, "Anim Hızı: ", " ms", anm, anp))
@@ -786,7 +937,7 @@ class CreatureOverlayApp(App):
 
                 cnt_lbl = Label(text=f"Toplam Sayı: {local_cfg.get('max_creatures', 3)}")
                 cm, cp = Button(text="-"), Button(text="+")
-                _setup_setting_row(cnt_lbl, cm, cp, 0.45)
+                _setup_setting_row(cnt_lbl, cm, cp, ys[0] if is_landscape else ys[4], row_h=r_h, col=2 if is_landscape else 0)
                 self._check_button_edge_colors_v2("max_creatures", 1, 30, cm, cp, local_cfg)
                 cm.bind(on_press=lambda x: self.update_stat_live("max_creatures", -1, 1, 30, cnt_lbl, "Toplam Sayı: ", "", cm, cp))
                 cp.bind(on_press=lambda x: self.update_stat_live("max_creatures", 1, 1, 30, cnt_lbl, "Toplam Sayı: ", "", cm, cp))
@@ -794,7 +945,7 @@ class CreatureOverlayApp(App):
 
                 of_lbl = Label(text=f"Ofset: {local_cfg.get('visual_offset', 15)} px")
                 ofm, ofp = Button(text="-"), Button(text="+")
-                _setup_setting_row(of_lbl, ofm, ofp, 0.375)
+                _setup_setting_row(of_lbl, ofm, ofp, ys[1] if is_landscape else ys[5], row_h=r_h, col=2 if is_landscape else 0)
                 self._check_button_edge_colors_v2("visual_offset", 0, 50, ofm, ofp, local_cfg)
                 ofm.bind(on_press=lambda x: self.update_stat_live("visual_offset", -5, 0, 50, of_lbl, "Ofset: ", " px", ofm, ofp))
                 ofp.bind(on_press=lambda x: self.update_stat_live("visual_offset", 5, 0, 50, of_lbl, "Ofset: ", " px", ofm, ofp))
@@ -803,30 +954,38 @@ class CreatureOverlayApp(App):
                 face_deg = local_cfg.get("image_facing", 0) * 90
                 fc_lbl = Label(text=f"Görsel Açısı: {face_deg}°")
                 fcm, fcp = Button(text="<"), Button(text=">")
-                _setup_setting_row(fc_lbl, fcm, fcp, 0.30)
+                _setup_setting_row(fc_lbl, fcm, fcp, ys[2] if is_landscape else ys[6], row_h=r_h, col=2 if is_landscape else 0)
                 fcm.bind(on_press=lambda x: self.change_slot_face_step(-1))
                 fcp.bind(on_press=lambda x: self.change_slot_face_step(1))
                 self.ui_layer.add_widget(fc_lbl); self.ui_layer.add_widget(fcm); self.ui_layer.add_widget(fcp)
 
                 sup_lbl = Label(text=f"Süper Hız: {local_cfg.get('super_speed_mult', 3.0):.1f}x")
                 supm, supp = Button(text="-"), Button(text="+")
-                _setup_setting_row(sup_lbl, supm, supp, 0.225)
+                _setup_setting_row(sup_lbl, supm, supp, ys[3] if is_landscape else ys[7], row_h=r_h, col=2 if is_landscape else 0)
                 self._check_button_edge_colors_v2("super_speed_mult", 1.5, 6.0, supm, supp, local_cfg)
                 supm.bind(on_press=lambda x: self.update_stat_live("super_speed_mult", -0.5, 1.5, 6.0, sup_lbl, "Süper Hız: ", "x", supm, supp))
                 supp.bind(on_press=lambda x: self.update_stat_live("super_speed_mult", 0.5, 1.5, 6.0, sup_lbl, "Süper Hız: ", "x", supm, supp))
                 self.ui_layer.add_widget(sup_lbl); self.ui_layer.add_widget(supm); self.ui_layer.add_widget(supp)
 
             is_awake = self.settings.get("screen_awake", 0) == 1
-            self.awake_btn = create_visual_button("", (0.18, 0.68, 0.38, 1) if is_awake else (0.7, 0.4, 0.2, 1), 0.11, self.toggle_screen_awake)
+            if is_landscape:
+                self.awake_btn = create_visual_button("", (0.18, 0.68, 0.38, 1) if is_awake else (0.7, 0.4, 0.2, 1), 0.03, self.toggle_screen_awake, x_pos=0.04, w_hint=0.45, custom_h=0.095)
+                ana_menu_btn = create_visual_button("Ana Menü", (0.13, 0.77, 0.36, 1), 0.03, lambda x: self.switch_view("main"), x_pos=0.51, w_hint=0.45, custom_h=0.095)
+            else:
+                self.awake_btn = create_visual_button("", (0.18, 0.68, 0.38, 1) if is_awake else (0.7, 0.4, 0.2, 1), 0.11, self.toggle_screen_awake)
+                ana_menu_btn = create_visual_button("Ana Menü", (0.13, 0.77, 0.36, 1), 0.04, lambda x: self.switch_view("main"))
+
             metin_str = "Uyanık Tut" if is_awake else "Normal Uyku"
             from kivy.uix.label import Label as CoreLabel
             lbl_obj = CoreLabel(text=metin_str, font_size='15sp', markup=True, bold=True)
             lbl_obj.texture_update()
 
+            awake_icon_sz = max(44, int(Window.height * 0.075)) if is_landscape else 110
+
             def _align_custom_elements(instance, value):
-                icon_x = instance.x + instance.width - 150
+                icon_x = instance.x + instance.width - (awake_icon_sz + 24)
                 if hasattr(instance, 'icon_rect'):
-                    instance.icon_rect.pos = (icon_x, instance.y + (instance.height - 120) / 2)
+                    instance.icon_rect.pos = (icon_x, instance.y + (instance.height - awake_icon_sz) / 2)
                 sol_bosluk_genislik = icon_x - instance.x
                 yazi_w, yazi_h = lbl_obj.texture.size
                 if hasattr(instance, 'text_rect'):
@@ -838,16 +997,20 @@ class CreatureOverlayApp(App):
                 self.awake_btn.text_rect = Rectangle(texture=lbl_obj.texture, pos=(0, 0), size=(1, 1))
                 icon_path = "awake.png" if is_awake else "sleep.png"
                 if os.path.exists(icon_path):
-                    self.awake_btn.icon_rect = Rectangle(texture=CoreImage(icon_path).texture, size=(120, 120), pos=(0, 0))
+                    self.awake_btn.icon_rect = Rectangle(texture=CoreImage(icon_path).texture, size=(awake_icon_sz, awake_icon_sz), pos=(0, 0))
 
             self.awake_btn.bind(pos=_align_custom_elements, size=_align_custom_elements)
             self.ui_layer.add_widget(self.awake_btn)
-            self.ui_layer.add_widget(create_visual_button("Ana Menü", (0.13, 0.77, 0.36, 1), 0.04, lambda x: self.switch_view("main")))
+            self.ui_layer.add_widget(ana_menu_btn)
 
         elif self.current_view == "about":
             self.about_sparkles.clear()
             self.sparkle_spawn_timer = 0.0
-            scroll_container = ScrollView(size_hint=(0.86, 0.65), pos_hint={'x': 0.07, 'y': 0.20}, do_scroll_x=False, do_scroll_y=True)
+            sc_x = 0.08 if is_landscape else 0.07
+            sc_w = 0.80 if is_landscape else 0.86
+            sc_y = 0.16 if is_landscape else 0.20
+            sc_h = 0.69 if is_landscape else 0.65
+            scroll_container = ScrollView(size_hint=(sc_w, sc_h), pos_hint={'x': sc_x, 'y': sc_y}, do_scroll_x=False, do_scroll_y=True)
             with scroll_container.canvas.before:
                 Color(0.05, 0.05, 0.05, 0.85)
                 scroll_container.bg_rect = RoundedRectangle(pos=scroll_container.pos, size=scroll_container.size, radius=[15])
@@ -879,9 +1042,11 @@ class CreatureOverlayApp(App):
 
             if getattr(self, 'sparkle_layer', None) is not None and self.sparkle_layer in self.ui_layer.children:
                 self.ui_layer.remove_widget(self.sparkle_layer)
-            self.sparkle_layer = Widget(size_hint=(0.86, 0.65), pos_hint={'x': 0.07, 'y': 0.20})
+            self.sparkle_layer = Widget(size_hint=(sc_w, sc_h), pos_hint={'x': sc_x, 'y': sc_y})
             self.ui_layer.add_widget(self.sparkle_layer)
-            self.ui_layer.add_widget(create_visual_button("Ana Menü", (0.13, 0.77, 0.36, 1), 0.06, lambda x: self.switch_view("main")))
+            self.ui_layer.add_widget(
+ create_visual_button( "Ana Menü",
+(0.13, 0.77, 0.36, 1), 0.04 if is_landscape else 0.06, lambda x: self.switch_view("main"), x_pos=0.18 if is_landscape else 0.2, w_hint=0.6, custom_h=0.095 if is_landscape else None))
 
     def switch_view(self, view_name):
         self.about_sparkles.clear()
