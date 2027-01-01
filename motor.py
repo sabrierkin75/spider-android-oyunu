@@ -296,7 +296,6 @@ class KivySpiderEntity:
             if hasattr(self, 'body_color'):
                 self.body_color.rgba = (1.0, 1.0 - (oran * 0.85), 1.0 - (oran * 0.85), 1.0)
 
-            # Titreme (Shake) efekti: Tutulma süresi arttıkça şiddetlenir
             titreme_gucu = (oran ** 1.5) * (self.size * 0.14)
             titreme_x = random.uniform(-titreme_gucu, titreme_gucu)
             titreme_y = random.uniform(-titreme_gucu, titreme_gucu)

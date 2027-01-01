@@ -14,22 +14,23 @@ from kivy.uix.scrollview import ScrollView
 from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.core.image import Image as CoreImage
-from kivy.graphics import Color, Rectangle, PushMatrix, PopMatrix, Rotate, RoundedRectangle, Ellipse, Line
+from kivy.graphics import Color, Rectangle, PushMatrix, PopMatrix, Rotate, RoundedRectangle, Ellipse
 from kivy.animation import Animation
 from kivy.config import Config
 
 Config.set('graphics', 'resizable', '1')
 Window.clearcolor = (0.12, 0.12, 0.12, 1)
 
-from araclar import ANDROID_AVAILABLE, activity, force_fullscreen, AndroidKeyListener, set_screen_awake, request_all_files_access, ParticleEmitter
+from araclar import ANDROID_AVAILABLE, activity, force_fullscreen, set_screen_awake, request_all_files_access, ParticleEmitter
 from motor import KivySpiderEntity
+
 
 class CreatureOverlayApp(App):
     def build(self):
         Config.set('graphics', 'max_fps', '60')
         Config.set('graphics', 'vsync', '1')
 
-        self.title = "Spider Android - Kumanda & 4 Tür Overlay"
+        self.title = "Spider Android - Kivy Saf OpenGL Overlay"
         self.about_sparkles = []
         self.sparkle_spawn_timer = 0.0
         self.sparkle_layer = None
@@ -45,8 +46,6 @@ class CreatureOverlayApp(App):
         self.creature_layer = FloatLayout()
         self.ui_layer = FloatLayout()
         self.toggle_layer = FloatLayout()
-        self.focus_layer = Widget()
-        self.cursor_layer = Widget()
 
         self.layout.add_widget(self.bg_layer)
         self.layout.add_widget(self.gold_orb_layer)
@@ -55,8 +54,6 @@ class CreatureOverlayApp(App):
         self.layout.add_widget(self.creature_layer)
         self.layout.add_widget(self.ui_layer)
         self.layout.add_widget(self.toggle_layer)
-        self.layout.add_widget(self.focus_layer)
-        self.layout.add_widget(self.cursor_layer)
         self.wall_layer.bind(on_touch_down=self.on_wall_touch)
 
         self.particle_emitter = ParticleEmitter(self.particle_layer.canvas)
@@ -71,7 +68,7 @@ class CreatureOverlayApp(App):
             self.CONFIG_FILE = "settings_android.json"
 
         self.settings = {
-            "slot_indices": [ 0, 1, 2, 3 ],
+            "slot_indices": [0, 1, 2, 3],
             "active_type_count": 2,
             "selected_config_slot": 0,
             "start_program": 0,
@@ -89,6 +86,7 @@ class CreatureOverlayApp(App):
         }
         self.load_settings()
 
+        # Eski tekli/ikili ayarlardan gelen verileri slot_indices yapısına uyarla
         if "slot_indices" not in self.settings or len(self.settings["slot_indices"]) < 4:
             self.settings["slot_indices"] = [
                 self.settings.get("animation_folder_idx", 0),
@@ -104,13 +102,6 @@ class CreatureOverlayApp(App):
         self.current_view = "main"
         self.active_settings_tab = "visual"
         self.ui_visible = True
-
-        self.focus_items = []
-        self.focus_index = 0
-        self.cursor_x = self.SCREEN_WIDTH / 2
-        self.cursor_y = self.SCREEN_HEIGHT / 2
-        self.cursor_vx = 0
-        self.cursor_vy = 0
 
         self.demo_active = False
         self.demo_timer = 0.0
@@ -139,251 +130,13 @@ class CreatureOverlayApp(App):
         self.big_wall_interval = 120.0
 
         Window.bind(on_resize=self.on_window_resize)
-        Window.bind(
-            on_key_down=self.on_key_down,
-            on_key_up=self.on_key_up,
-            on_joy_button_down=self.on_joy_button_down,
-            on_joy_button_up=self.on_joy_button_up,
-            on_joy_hat=self.on_joy_hat,
-            on_joy_axis=self.on_joy_axis
-        )
-
         if ANDROID_AVAILABLE:
             try:
                 force_fullscreen()
-                self._native_key_listener = AndroidKeyListener(self)
-
-                @run_on_ui_thread
-                def _attach_key_listener():
-                    decor = activity.getWindow().getDecorView()
-                    decor.setFocusable(True)
-                    decor.setFocusableInTouchMode(True)
-                    decor.requestFocus()
-                    decor.setOnKeyListener(self._native_key_listener)
-                _attach_key_listener()
-            except Exception as e:
-                print(f"Native Key Hata: {e}")
+            except Exception:
+                pass
 
         return self.layout
-
-    def update_focus_visual(self):
-        self.focus_layer.canvas.clear()
-        if not self.ui_visible or not self.focus_items:
-            return
-        self.focus_index = self.focus_index % len(self.focus_items)
-        item = self.focus_items[self.focus_index]
-        target = item["widget"] if isinstance(item, dict) else item
-        if not target or not target.parent:
-            return
-        with self.focus_layer.canvas:
-            Color(1.0, 0.85, 0.1, 0.95)
-            Line(rounded_rectangle=(target.x - 4, target.y - 4, target.width + 8, target.height + 8, 12), width=2.5)
-
-    def _handle_android_native_key(self, keyCode, action):
-        if action == 0:
-            self.on_key_down(Window, keyCode, 0, '', [])
-        elif action == 1:
-            self.on_key_up(Window, keyCode, 0)
-
-    def on_joy_button_down(self, window, stickid, buttonid):
-        if buttonid == 11:
-            self.on_key_down(Window, 273, 0, '', [])
-        elif buttonid == 12:
-            self.on_key_down(Window, 274, 0, '', [])
-        elif buttonid == 13:
-            self.on_key_down(Window, 276, 0, '', [])
-        elif buttonid == 14:
-            self.on_key_down(Window, 275, 0, '', [])
-        elif buttonid in (0, 1, 2, 96):
-            self.on_key_down(Window, 13, 0, '', [])
-        elif buttonid in (3, 4, 97, 111):
-            self.on_key_down(Window, 27, 0, '', [])
-
-    def on_joy_button_up(self, window, stickid, buttonid):
-        if buttonid in (11, 12):
-            self.cursor_vy = 0
-        elif buttonid in (13, 14):
-            self.cursor_vx = 0
-        elif buttonid in (0, 1, 2, 96):
-            self.on_key_up(Window, 13, 0)
-
-    def on_joy_hat(self, window, stickid, hatid, value):
-        x, y = value
-        if y == 1:
-            self.on_key_down(Window, 273, 0, '', [])
-        elif y == -1:
-            self.on_key_down(Window, 274, 0, '', [])
-        elif x == -1:
-            self.on_key_down(Window, 276, 0, '', [])
-        elif x == 1:
-            self.on_key_down(Window, 275, 0, '', [])
-        elif x == 0 and y == 0:
-            self.cursor_vx = 0
-            self.cursor_vy = 0
-
-    def on_joy_axis(self, window, stickid, axisid, value):
-        if abs(value) > 15000:
-            if axisid == 1:
-                self.on_key_down(Window, 273 if value < 0 else 274, 0, '', [])
-            elif axisid == 0:
-                self.on_key_down(Window, 276 if value < 0 else 275, 0, '', [])
-        else:
-            self.cursor_vx = 0
-            self.cursor_vy = 0
-
-    def on_key_down(self, window, key, scancode, codepoint, modifier):
-        KEY_UP = (273, 19, 1073741906)
-        KEY_DOWN = (274, 20, 1073741905)
-        KEY_LEFT = (276, 21, 1073741904)
-        KEY_RIGHT = (275, 22, 1073741903)
-        KEY_OK = (13, 32, 23, 66, 160, 1073741912)
-        KEY_BACK = (27, 4, 1073742094)
-
-        if key in KEY_BACK:
-            if self.ui_visible and self.current_view != "main":
-                self.switch_view("main")
-            else:
-                self.toggle_ui_visibility(None)
-            return True
-
-        if self.ui_visible and self.focus_items:
-            self.focus_index = self.focus_index % len(self.focus_items)
-            item = self.focus_items[self.focus_index]
-
-            if key in KEY_UP:
-                if isinstance(item, dict) and "tab_name" in item:
-                    self.focus_index = len(self.focus_items) - 1
-                elif isinstance(item, dict) and item.get("io_row") and self.focus_index > 0 and isinstance(self.focus_items[self.focus_index - 1], dict) and self.focus_items[self.focus_index - 1].get("io_row"):
-                    self.focus_index = (self.focus_index - 2) % len(self.focus_items)
-                else:
-                    self.focus_index = (self.focus_index - 1) % len(self.focus_items)
-                self.update_focus_visual()
-                return True
-
-            elif key in KEY_DOWN:
-                if isinstance(item, dict) and "tab_name" in item:
-                    sekme_sayisi = sum(1 for x in self.focus_items if isinstance(x, dict) and "tab_name" in x)
-                    self.focus_index = sekme_sayisi % len(self.focus_items)
-                elif isinstance(item, dict) and item.get("io_row") and (self.focus_index + 1) < len(self.focus_items) and isinstance(self.focus_items[self.focus_index + 1], dict) and self.focus_items[self.focus_index + 1].get("io_row"):
-                    self.focus_index = (self.focus_index + 2) % len(self.focus_items)
-                else:
-                    self.focus_index = (self.focus_index + 1) % len(self.focus_items)
-                self.update_focus_visual()
-                return True
-
-            elif key in KEY_LEFT:
-                if isinstance(item, dict) and item.get("io_row"):
-                    if self.focus_index > 0 and isinstance(self.focus_items[self.focus_index - 1], dict) and self.focus_items[self.focus_index - 1].get("io_row"):
-                        self.focus_index -= 1
-                        self.update_focus_visual()
-                elif isinstance(item, dict) and "left" in item and not item["left"].disabled:
-                    item["left"].trigger_action(duration=0.05)
-                elif isinstance(item, dict) and "tab_name" in item:
-                    sekmeler = ["visual", "types"]
-                    yeni_idx = (sekmeler.index(item["tab_name"]) - 1) % len(sekmeler)
-                    self.focus_index = yeni_idx
-                    self._switch_tab_safe(sekmeler[yeni_idx])
-                return True
-
-            elif key in KEY_RIGHT:
-                if isinstance(item, dict) and item.get("io_row"):
-                    if (self.focus_index + 1) < len(self.focus_items) and isinstance(self.focus_items[self.focus_index + 1], dict) and self.focus_items[self.focus_index + 1].get("io_row"):
-                        self.focus_index += 1
-                        self.update_focus_visual()
-                elif isinstance(item, dict) and "right" in item and not item["right"].disabled:
-                    item["right"].trigger_action(duration=0.05)
-                elif isinstance(item, dict) and "tab_name" in item:
-                    sekmeler = ["visual", "types"]
-                    yeni_idx = (sekmeler.index(item["tab_name"]) + 1) % len(sekmeler)
-                    self.focus_index = yeni_idx
-                    self._switch_tab_safe(sekmeler[yeni_idx])
-                return True
-
-            elif key in KEY_OK:
-                target = item.get("ok") if isinstance(item, dict) else item
-                if target and not getattr(target, "disabled", False):
-                    target.trigger_action(duration=0.05)
-                return True
-
-        if not self.ui_visible:
-            cursor_speed = 450
-            if key in KEY_UP:
-                self.cursor_vy = cursor_speed
-                return True
-            elif key in KEY_DOWN:
-                self.cursor_vy = -cursor_speed
-                return True
-            elif key in KEY_LEFT:
-                self.cursor_vx = -cursor_speed
-                return True
-            elif key in KEY_RIGHT:
-                self.cursor_vx = cursor_speed
-                return True
-            elif key in KEY_OK:
-                if not getattr(self, "remote_ok_held", False):
-                    self.remote_ok_held = True
-                    self.trigger_cursor_press()
-                return True
-
-        return False
-        
-    def on_key_up(self, window, key, scancode):
-        KEY_UP = (273, 19, 1073741906)
-        KEY_DOWN = (274, 20, 1073741905)
-        KEY_LEFT = (276, 21, 1073741904)
-        KEY_RIGHT = (275, 22, 1073741903)
-        KEY_OK = (13, 32, 23, 66, 160, 1073741912)
-
-        if key in KEY_UP or key in KEY_DOWN:
-            self.cursor_vy = 0
-        elif key in KEY_LEFT or key in KEY_RIGHT:
-            self.cursor_vx = 0
-        elif key in KEY_OK:
-            self.remote_ok_held = False
-            self.trigger_cursor_release()
-        return False
-
-    def trigger_cursor_press(self):
-        for i, wall in enumerate(list(self.walls)):
-            r = wall["rect"]
-            if r[0] <= self.cursor_x <= r[0] + r[2] and r[1] <= self.cursor_y <= r[1] + r[3]:
-                if wall.get("is_big", False):
-                    self.big_wall_active = False
-                    self.big_wall_pending_destroy = False
-                    self.big_wall_timer = 0.0
-                    for s in self.spider_list:
-                        if s.is_orbiting:
-                            s.is_orbiting = False
-                            s.angle = random.uniform(0, 2 * math.pi)
-                self.particle_emitter.spawn_shattered_wall(r, wall["color"])
-                self.walls.pop(i)
-                self.redraw_walls()
-                return
-
-        for s in list(self.spider_list):
-            if s.x <= self.cursor_x <= s.x + s.size and s.y <= self.cursor_y <= s.y + s.size:
-                s.is_grabbed = True
-                s.grab_timer = 0.0
-                s.grab_start_pos = (self.cursor_x, self.cursor_y)
-                s.is_orbiting = False
-                s.vx = 0
-                s.vy = 0
-                self.grabbed_by_remote = s
-                return
-
-    def trigger_cursor_release(self):
-        s = getattr(self, 'grabbed_by_remote', None)
-        if s and s in self.spider_list:
-            s.is_grabbed = False
-            s.grab_timer = 0.0
-            if hasattr(s, 'body_color'):
-                s.body_color.rgba = (1.0, 1.0, 1.0, 1.0)
-            s.finalize_transforms(None)
-            s.angle = random.uniform(0, 2 * math.pi)
-            s.vx = math.cos(s.angle) * 1200.0
-            s.vy = math.sin(s.angle) * 1200.0
-            s.is_flung = True
-        self.grabbed_by_remote = None
 
     def get_habitat_folders(self):
         hab_idx = self.settings.get("current_hab_idx1", 0)
@@ -392,6 +145,7 @@ class CreatureOverlayApp(App):
         return filtered if filtered else ["default"]
 
     def normalize_slots_for_habitat(self):
+        """Seçili sınıftaki klasör sayısına göre aktif tür sayısını ve benzersiz slot seçimlerini düzenler."""
         hab_folders = self.get_habitat_folders()
         max_avail = min(4, len(hab_folders))
         act_cnt = max(1, min(max_avail, self.settings.get("active_type_count", 2)))
@@ -413,6 +167,7 @@ class CreatureOverlayApp(App):
             used.append(idx)
 
     def get_active_slot_folders(self):
+        """Şu an aktif olan 1, 2, 3 veya 4 türün klasör adlarını liste olarak döndürür."""
         hab_folders = self.get_habitat_folders()
         act_cnt = max(1, min(4, self.settings.get("active_type_count", 1)))
         slots = self.settings.get("slot_indices", [0, 1, 2, 3])
@@ -434,10 +189,12 @@ class CreatureOverlayApp(App):
                     "super_speed_mult": self.settings.get("super_speed_mult", 3.0)
                 }
 
-        local = self.settings["folder_settings"][active_folders[0]]
+        first_folder = active_folders[0]
+        local = self.settings["folder_settings"][first_folder]
         for key in ["move_speed", "anim_speed", "max_creatures", "image_facing", "visual_offset", "creature_size", "bg_image_idx", "super_speed_mult"]:
             if key in local:
                 self.settings[key] = local[key]
+
     def get_folder_habitat(self, folder_name):
         if folder_name == "default":
             return "DIGER"
@@ -457,7 +214,7 @@ class CreatureOverlayApp(App):
         elif fn.startswith("uzay") or "ufo" in fn or "roket" in fn:
             return "UZAY"
         return "DIGER"
-
+        
     def clear_all_creatures_on_habitat_change(self):
         for spider in list(self.spider_list):
             try:
@@ -521,9 +278,7 @@ class CreatureOverlayApp(App):
         orig_color = (0.2, 0.5, 0.7, 1)
         target_path = self._get_active_backup_path()
         try:
-            dir_name = os.path.dirname(target_path)
-            if dir_name:
-                os.makedirs(dir_name, exist_ok=True)
+            os.makedirs(os.path.dirname(target_path), exist_ok=True)
             with open(target_path, "w", encoding="utf-8") as f:
                 json.dump(self.settings, f, indent=4, ensure_ascii=False)
             self._set_btn_status(instance, "Kaydedildi!", True, "Dışa Aktar", orig_color)
@@ -607,6 +362,7 @@ class CreatureOverlayApp(App):
 
             active_folders = self.get_active_slot_folders()
             chosen_folder = active_folders[0]
+
             anims_root = os.path.join(base_dir, "anims")
             theme_dir = anims_root
             target_hab, target_sf = None, None
@@ -620,13 +376,14 @@ class CreatureOverlayApp(App):
                     theme_dir = os.path.join(hab_path, real_sf)
                     target_hab, target_sf = real_hab, real_sf
 
-            is_shared_bg = target_hab and target_hab.lower() in ["uzay", "deniz", "hava"]
+            is_shared_bg = target_hab and target_hab.lower() in ["uzay", "hava", "deniz"]
             if is_shared_bg:
                 theme_dir = os.path.join(anims_root, target_hab)
                 target_sf = None
 
             is_portrait = Window.height >= Window.width
             bg_indices = set()
+
             if os.path.exists(theme_dir):
                 for f_name in os.listdir(theme_dir):
                     fn_low = f_name.lower()
@@ -637,6 +394,30 @@ class CreatureOverlayApp(App):
                             bg_indices.add(0)
                         elif num_part.isdigit():
                             bg_indices.add(int(num_part))
+
+            json_path = os.path.join(base_dir, "anims_index.json")
+            if not bg_indices and target_hab and os.path.exists(json_path):
+                try:
+                    with open(json_path, "r", encoding="utf-8") as f:
+                        structure = json.load(f)
+                    j_hab = next((k for k in structure.keys() if k.lower() == target_hab.lower()), None)
+                    if j_hab:
+                        if is_shared_bg:
+                            all_files = structure[j_hab].get("ORTAK_BG", [])
+                        else:
+                            j_sf = next((sk for sk in structure[j_hab].keys() if sk.lower() == target_sf.lower()), None) if target_sf else None
+                            all_files = structure[j_hab][j_sf] if j_sf else []
+                        for bf in all_files:
+                            fn_low = bf.lower()
+                            if fn_low.startswith("bg") and "." in fn_low:
+                                clean = fn_low.rsplit(".", 1)[0][2:]
+                                num_part = clean.split("_")[0]
+                                if num_part == "":
+                                    bg_indices.add(0)
+                                elif num_part.isdigit():
+                                    bg_indices.add(int(num_part))
+                except Exception as e:
+                    print(f"Arka plan JSON tarama hatası: {e}")
 
             sorted_indices = sorted(bg_indices) if bg_indices else [0]
             local = self.settings["folder_settings"].get(chosen_folder, self.settings)
@@ -651,6 +432,7 @@ class CreatureOverlayApp(App):
                 os.path.join(base_dir, "anims", "bg.png")
             ]
             bg_path = next((p for p in candidates if os.path.exists(p)), None)
+
             if bg_path:
                 bg_texture = CoreImage(bg_path).texture
                 bg_texture.wrap = 'repeat'
@@ -721,7 +503,7 @@ class CreatureOverlayApp(App):
             )
             with self.mini_demo_label.canvas.before:
                 Color(0.05, 0.05, 0.05, 0.65)
-                self.mini_demo_label.bg_rect = RoundedRectangle(pos=self.mini_demo_label.pos, size=self.mini_demo_label.size, radius=[12])
+                self.mini_demo_label.bg_rect = RoundedRectangle(pos=self.mini_demo_label.pos, size=self.mini_demo_label.size, radius=[10])
 
             def _update_mini_bg(instance, value):
                 instance.bg_rect.pos = instance.pos
@@ -731,12 +513,10 @@ class CreatureOverlayApp(App):
             self.toggle_layer.add_widget(self.mini_demo_label)
         else:
             self.mini_demo_label = None
-            
+
     def rebuild_ui(self):
         self.ui_layer.clear_widgets()
-        self.focus_items = []
         if not self.ui_visible:
-            Clock.schedule_once(lambda dt: self.update_focus_visual(), 0.05)
             return
         is_landscape = Window.width > Window.height
         btn_h = 0.072 if is_landscape else 0.050
@@ -817,15 +597,15 @@ class CreatureOverlayApp(App):
             if is_landscape:
                 self.status_btn = create_visual_button(status_text, status_color, 0.66, self.toggle_spider, x_pos=0.14, w_hint=0.34, custom_h=0.11)
                 self.demo_btn = create_visual_button(demo_text, demo_color, 0.66, self.toggle_demo_mode, x_pos=0.52, w_hint=0.34, custom_h=0.11)
-                btn_ayarlar = create_visual_button("Ayarlar", (0.2, 0.25, 0.33, 1), 0.48, lambda x: self.switch_view("settings"), x_pos=0.14, w_hint=0.34, custom_h=0.11)
-                btn_hakkinda = create_visual_button("Hakkında", (0.2, 0.5, 0.6, 1), 0.48, lambda x: self.switch_view("about"), x_pos=0.52, w_hint=0.34, custom_h=0.11)
-                btn_cikis = create_visual_button("Çıkış", (0.93, 0.26, 0.26, 1), 0.28, lambda x: sys.exit(), x_pos=0.33, w_hint=0.34, custom_h=0.11)
+                self.ui_layer.add_widget(create_visual_button("Ayarlar", (0.2, 0.25, 0.33, 1), 0.48, lambda x: self.switch_view("settings"), x_pos=0.14, w_hint=0.34, custom_h=0.11))
+                self.ui_layer.add_widget(create_visual_button("Hakkında", (0.2, 0.5, 0.6, 1), 0.48, lambda x: self.switch_view("about"), x_pos=0.52, w_hint=0.34, custom_h=0.11))
+                self.ui_layer.add_widget(create_visual_button("Çıkış", (0.93, 0.26, 0.26, 1), 0.28, lambda x: sys.exit(), x_pos=0.33, w_hint=0.34, custom_h=0.11))
             else:
                 self.status_btn = create_visual_button(status_text, status_color, 0.64, self.toggle_spider)
                 self.demo_btn = create_visual_button(demo_text, demo_color, 0.55, self.toggle_demo_mode)
-                btn_ayarlar = create_visual_button("Ayarlar", (0.2, 0.25, 0.33, 1), 0.46, lambda x: self.switch_view("settings"))
-                btn_hakkinda = create_visual_button("Hakkında", (0.2, 0.5, 0.6, 1), 0.37, lambda x: self.switch_view("about"))
-                btn_cikis = create_visual_button("Çıkış", (0.93, 0.26, 0.26, 1), 0.28, lambda x: sys.exit())
+                self.ui_layer.add_widget(create_visual_button("Ayarlar", (0.2, 0.25, 0.33, 1), 0.46, lambda x: self.switch_view("settings")))
+                self.ui_layer.add_widget(create_visual_button("Hakkında", (0.2, 0.5, 0.6, 1), 0.37, lambda x: self.switch_view("about")))
+                self.ui_layer.add_widget(create_visual_button("Çıkış", (0.93, 0.26, 0.26, 1), 0.28, lambda x: sys.exit()))
 
             self.status_btn.disabled = self.demo_active
             self.status_btn.disabled_color = (0.75, 0.75, 0.75, 1)
@@ -834,11 +614,6 @@ class CreatureOverlayApp(App):
             self.demo_btn.disabled = self.spider_active
             self.demo_btn.disabled_color = (0.75, 0.75, 0.75, 1)
             self.ui_layer.add_widget(self.demo_btn)
-
-            self.ui_layer.add_widget(btn_ayarlar)
-            self.ui_layer.add_widget(btn_hakkinda)
-            self.ui_layer.add_widget(btn_cikis)
-            self.focus_items = [self.status_btn, self.demo_btn, btn_ayarlar, btn_hakkinda, btn_cikis]
 
         elif self.current_view == "settings":
             self.normalize_slots_for_habitat()
@@ -854,6 +629,7 @@ class CreatureOverlayApp(App):
                 "bg_image_idx": 0, "super_speed_mult": 3.0
             })
 
+            # Sekmeler (Yatayda göz sol üst/sağ üstte küçük olduğu için 0.89'a çıkarıldı)
             tab_y = 0.855 if is_landscape else 0.83
             tab_h = 0.075 if is_landscape else 0.05
             tab1_x = 0.04 if is_landscape else 0.07
@@ -881,11 +657,8 @@ class CreatureOverlayApp(App):
             self.ui_layer.add_widget(btn_tab1)
             self.ui_layer.add_widget(btn_tab2)
 
-            self.focus_items.append({"widget": btn_tab1, "ok": btn_tab1, "tab_name": "visual"})
-            self.focus_items.append({"widget": btn_tab2, "ok": btn_tab2, "tab_name": "types"})
-
             def _setup_setting_row(label, btn_m, btn_p, y_pos, bg_m_color=(0.2, 0.25, 0.33, 1), bg_p_color=(0.2, 0.25, 0.33, 1), row_h=None, col=0):
-                rh = row_h if row_h is not None else (0.084 if is_landscape else 0.046)
+                rh = row_h if row_h is not None else (0.072 if is_landscape else 0.046)
                 if is_landscape and col in (1, 2):
                     base_x = 0.04 if col == 1 else 0.51
                     lbl_w = 0.27
@@ -916,7 +689,6 @@ class CreatureOverlayApp(App):
                 btn_p.background_color = (0, 0, 0, 0)
 
                 label.size_hint = (lbl_w, rh)
-
                 label.pos_hint = {'x': base_x, 'y': y_pos}
                 label.font_size = '13sp' if is_landscape else '13.5sp'
                 label.halign = 'center'
@@ -928,10 +700,10 @@ class CreatureOverlayApp(App):
                     label.bg_rect = RoundedRectangle(pos=label.pos, size=label.size, radius=[10])
                 with btn_m.canvas.before:
                     Color(*bg_m_color)
-                    btn_m.bg_rect = RoundedRectangle(pos=btn_m.pos, size=btn_m.size, radius=[10])
+                    btn_m.bg_rect = RoundedRectangle(pos=btn_m.pos, size=btn_m.size, radius=[12])
                 with btn_p.canvas.before:
                     Color(*bg_p_color)
-                    btn_p.bg_rect = RoundedRectangle(pos=btn_p.pos, size=btn_p.size, radius=[10])
+                    btn_p.bg_rect = RoundedRectangle(pos=btn_p.pos, size=btn_p.size, radius=[12])
 
                 def _update_bg(inst, val):
                     inst.bg_rect.pos = inst.pos
@@ -940,7 +712,6 @@ class CreatureOverlayApp(App):
                 label.bind(pos=_update_bg, size=_update_bg)
                 btn_m.bind(pos=_update_bg, size=_update_bg)
                 btn_p.bind(pos=_update_bg, size=_update_bg)
-                self.focus_items.append({"widget": label, "left": btn_m, "right": btn_p})
 
             if self.active_settings_tab == "visual":
                 if is_landscape:
@@ -1012,9 +783,7 @@ class CreatureOverlayApp(App):
                     btn_export.bind(pos=_upd_io, size=_upd_io, on_press=self.export_settings_saf)
                     btn_import.bind(pos=_upd_io, size=_upd_io, on_press=self.import_settings_saf)
                     self.ui_layer.add_widget(btn_export); self.ui_layer.add_widget(btn_import)
-
-                    self.focus_items.append({"widget": btn_export, "ok": btn_export, "io_row": True})
-                    self.focus_items.append({"widget": btn_import, "ok": btn_import, "io_row": True})
+                    y_sag -= step
 
                     self.path_label = Label(
                         text=f"[color=ffd700][b]{self._get_active_backup_path()}[/b][/color]",
@@ -1038,6 +807,7 @@ class CreatureOverlayApp(App):
                     self.path_label.bind(pos=_ciz_path_arkaplan, size=_ciz_path_arkaplan)
                     self.ui_layer.add_widget(self.path_label)
                     Clock.schedule_once(_ciz_path_arkaplan, 0.05)
+
                 else:
                     cur_y = 0.765
                     step_y = 0.056
@@ -1106,13 +876,14 @@ class CreatureOverlayApp(App):
                     btn_import.bind(pos=_upd_io, size=_upd_io, on_press=self.import_settings_saf)
                     self.ui_layer.add_widget(btn_export); self.ui_layer.add_widget(btn_import)
 
-                    self.focus_items.append({"widget": btn_export, "ok": btn_export, "io_row": True})
-                    self.focus_items.append({"widget": btn_import, "ok": btn_import, "io_row": True})
-
                     self.path_label = Label(
                         text=f"[color=aaaaaa][b]Kayıt Yeri :[/b][/color]\n[color=ffd700][b]{self._get_active_backup_path()}[/b][/color]",
-                        size_hint=(0.86, 0.050), pos_hint={'x': 0.07, 'y': cur_y - 0.056},
-                        font_size='11sp', halign='center', valign='middle', markup=True
+                        size_hint=(0.86, 0.052),
+                        pos_hint={'x': 0.07, 'y': cur_y - 0.058},
+                        font_size='11.5sp',
+                        halign='center',
+                        valign='middle',
+                        markup=True
                     )
                     self.path_label.bind(size=lambda s, w: setattr(s, 'text_size', (s.width - 16, s.height)))
 
@@ -1199,10 +970,10 @@ class CreatureOverlayApp(App):
             is_awake = self.settings.get("screen_awake", 0) == 1
             if is_landscape:
                 self.awake_btn = create_visual_button("", (0.18, 0.68, 0.38, 1) if is_awake else (0.7, 0.4, 0.2, 1), 0.03, self.toggle_screen_awake, x_pos=0.04, w_hint=0.45, custom_h=0.095)
-                btn_ana_menu = create_visual_button("Ana Menü", (0.13, 0.77, 0.36, 1), 0.03, lambda x: self.switch_view("main"), x_pos=0.51, w_hint=0.45, custom_h=0.095)
+                ana_menu_btn = create_visual_button("Ana Menü", (0.13, 0.77, 0.36, 1), 0.03, lambda x: self.switch_view("main"), x_pos=0.51, w_hint=0.45, custom_h=0.095)
             else:
                 self.awake_btn = create_visual_button("", (0.18, 0.68, 0.38, 1) if is_awake else (0.7, 0.4, 0.2, 1), 0.11, self.toggle_screen_awake)
-                btn_ana_menu = create_visual_button("Ana Menü", (0.13, 0.77, 0.36, 1), 0.04, lambda x: self.switch_view("main"))
+                ana_menu_btn = create_visual_button("Ana Menü", (0.13, 0.77, 0.36, 1), 0.04, lambda x: self.switch_view("main"))
 
             metin_str = "Uyanık Tut" if is_awake else "Normal Uyku"
             from kivy.uix.label import Label as CoreLabel
@@ -1230,15 +1001,12 @@ class CreatureOverlayApp(App):
 
             self.awake_btn.bind(pos=_align_custom_elements, size=_align_custom_elements)
             self.ui_layer.add_widget(self.awake_btn)
-            self.ui_layer.add_widget(btn_ana_menu)
-
-            self.focus_items.append({"widget": self.awake_btn, "ok": self.awake_btn})
-            self.focus_items.append({"widget": btn_ana_menu, "ok": btn_ana_menu})
+            self.ui_layer.add_widget(ana_menu_btn)
 
         elif self.current_view == "about":
             self.about_sparkles.clear()
             self.sparkle_spawn_timer = 0.0
-            sc_x = 0.085 if is_landscape else 0.07
+            sc_x = 0.08 if is_landscape else 0.07
             sc_w = 0.80 if is_landscape else 0.86
             sc_y = 0.16 if is_landscape else 0.20
             sc_h = 0.69 if is_landscape else 0.65
@@ -1276,19 +1044,9 @@ class CreatureOverlayApp(App):
                 self.ui_layer.remove_widget(self.sparkle_layer)
             self.sparkle_layer = Widget(size_hint=(sc_w, sc_h), pos_hint={'x': sc_x, 'y': sc_y})
             self.ui_layer.add_widget(self.sparkle_layer)
-
-            btn_about_back = create_visual_button(
-                "Ana Menü", (0.13, 0.77, 0.36, 1),
-                0.04 if is_landscape else 0.06,
-                lambda x: self.switch_view("main"),
-                x_pos=0.185 if is_landscape else 0.2,
-                w_hint=0.6,
-                custom_h=0.095 if is_landscape else None
-            )
-            self.ui_layer.add_widget(btn_about_back)
-            self.focus_items.append({"widget": btn_about_back, "ok": btn_about_back})
-
-        Clock.schedule_once(lambda dt: self.update_focus_visual(), 0.05)
+            self.ui_layer.add_widget(
+ create_visual_button( "Ana Menü",
+(0.13, 0.77, 0.36, 1), 0.04 if is_landscape else 0.06, lambda x: self.switch_view("main"), x_pos=0.18 if is_landscape else 0.2, w_hint=0.6, custom_h=0.095 if is_landscape else None))
 
     def switch_view(self, view_name):
         self.about_sparkles.clear()
@@ -1296,7 +1054,6 @@ class CreatureOverlayApp(App):
         if getattr(self, 'sparkle_layer', None) is not None:
             self.sparkle_layer.canvas.clear()
         self.current_view = view_name
-        self.focus_index = 0
         self.rebuild_ui()
 
     def _switch_tab_safe(self, tab_name):
@@ -1408,7 +1165,6 @@ class CreatureOverlayApp(App):
                 btn_p.canvas.before.children[0].rgba = (0.13, 0.77, 0.36, 1) if current_value >= max_v else (0.2, 0.25, 0.33, 1)
             except Exception:
                 pass
-
     def toggle_ui_visibility(self, instance):
         self.ui_visible = not self.ui_visible
         self.rebuild_toggle_button()
@@ -1770,6 +1526,7 @@ class CreatureOverlayApp(App):
                 })
 
             self.sparkle_layer.canvas.clear()
+
             with self.sparkle_layer.canvas:
                 for sp in list(self.about_sparkles):
                     if sp["state"] == "fade_in":
@@ -1800,59 +1557,6 @@ class CreatureOverlayApp(App):
                         Rectangle(pos=(sp["x"] - sz / 2, sp["y"] - thick / 2), size=(sz, thick))
                         Rectangle(pos=(sp["x"] - thick / 2, sp["y"] - sz / 2), size=(thick, sz))
                         PopMatrix()
-
-        # --- SANAL KUMANDA EL İMLECİ (PNG EL & YUMRUK DESTEKLİ) ---
-        self.cursor_layer.canvas.clear()
-        if not self.ui_visible:
-            s = max(1.4, min(self.SCREEN_WIDTH, self.SCREEN_HEIGHT) / 600.0)
-            spd_mult = max(0.8, min(self.SCREEN_WIDTH, self.SCREEN_HEIGHT) / 1080.0)
-            self.cursor_x = max(15 * s, min(self.SCREEN_WIDTH - 15 * s, self.cursor_x + self.cursor_vx * spd_mult * dt))
-            self.cursor_y = max(48 * s, min(self.SCREEN_HEIGHT - 15 * s, self.cursor_y + self.cursor_vy * spd_mult * dt))
-
-            grabbed_s = getattr(self, 'grabbed_by_remote', None)
-            is_holding = grabbed_s and grabbed_s in self.spider_list and grabbed_s.is_grabbed
-
-            if is_holding:
-                if abs(self.cursor_vx) > 0 or abs(self.cursor_vy) > 0:
-                    grabbed_s.grab_timer = 0.0
-                    if hasattr(grabbed_s, 'body_color'):
-                        grabbed_s.body_color.rgba = (1.0, 1.0, 1.0, 1.0)
-                grabbed_s.x = self.cursor_x - grabbed_s.size / 2
-                grabbed_s.y = self.cursor_y - grabbed_s.size / 2
-                grabbed_s.finalize_transforms(None)
-
-            # Dokuları bir kez belleğe yükle
-            if not hasattr(self, '_cursor_textures_loaded'):
-                self._cursor_textures_loaded = True
-                base_dir = os.path.dirname(os.path.abspath(__file__))
-                el_yol = os.path.join(base_dir, "el.png")
-                yumruk_yol = os.path.join(base_dir, "yumruk.png")
-                self._tex_el = CoreImage(el_yol).texture if os.path.exists(el_yol) else None
-                self._tex_yumruk = CoreImage(yumruk_yol).texture if os.path.exists(yumruk_yol) else None
-
-            cx, cy = self.cursor_x, self.cursor_y
-            aktif_tex = self._tex_yumruk if is_holding else self._tex_el
-
-            with self.cursor_layer.canvas:
-                if aktif_tex is not None:
-                    # İmleç boyutu ve oran korumalı çizim (İşaret parmağı ucu tam cx, cy noktasına denk gelir)
-                    imlec_h = (52 if is_holding else 68) * s
-                    oran = aktif_tex.width / float(max(1, aktif_tex.height))
-                    imlec_w = imlec_h * oran
-                    Color(1.0, 1.0, 1.0, 1.0)
-                    Rectangle(
-                        pos=(cx - imlec_w * 0.42, cy - imlec_h * (0.55 if is_holding else 0.85)),
-                        size=(imlec_w, imlec_h),
-                        texture=aktif_tex
-                    )
-                else:
-                    # Yedek vektör el çizimi
-                    Color(0.05, 0.05, 0.05, 0.95)
-                    RoundedRectangle(pos=(cx - 11 * s, cy - 44 * s), size=(21 * s, 11 * s), radius=[4 * s])
-                    RoundedRectangle(pos=(cx - 15.5 * s, cy - 37 * s), size=(29.5 * s, 29 * s), radius=[7 * s])
-                    Color(1.0, 1.0, 1.0, 1.0)
-                    RoundedRectangle(pos=(cx - 9 * s, cy - 42 * s), size=(17 * s, 9 * s), radius=[3 * s])
-                    RoundedRectangle(pos=(cx - 13.5 * s, cy - 35 * s), size=(25.5 * s, 25 * s), radius=[6 * s])
 
 if __name__ == '__main__':
     CreatureOverlayApp().run()
