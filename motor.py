@@ -563,9 +563,10 @@ def gif_karelerini_ayir_ve_merkezle(gif_yolu, cikis_klasoru, odakli=False, govde
         except EOFError:
             break
     log_cb(f"— Toplam {kare_no} kare aktarıldı.")
+    
 def maske_ve_duz_renk_uret(hedef_dizin, secilen_rgb, log_cb=print):
     hedef_dizin, dosyalar = _hedef_dosyalari_al(hedef_dizin)
-    r, g, b = secilen_rgb
+    r, g, b = secilen_rgb[:3]
     secilen_bgr = [b, g, r]
     hex_adi = f"{r:02x}{g:02x}{b:02x}"
     for dosya in dosyalar:
@@ -574,7 +575,10 @@ def maske_ve_duz_renk_uret(hedef_dizin, secilen_rgb, log_cb=print):
         resim = cv2_oku_guvenli(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
         if resim is None:
             continue
-        if len(resim.shape) == 3 and resim.shape[2] == 4:
+        if resim.ndim == 2:
+            bgr = cv2.cvtColor(resim, cv2.COLOR_GRAY2BGR)
+            alpha = np.ones(resim.shape[:2], dtype=np.uint8) * 255
+        elif resim.shape[2] == 4:
             bgr, alpha = resim[:, :, :3], resim[:, :, 3]
         else:
             bgr, alpha = resim, np.ones(resim.shape[:2], dtype=np.uint8) * 255
@@ -1340,16 +1344,29 @@ class _AndroidMp4Yazici:
         self._cikti_bosalt(son_kare=False)
 
     def release(self):
-        in_idx = self.codec.dequeueInputBuffer(10000)
-        if in_idx >= 0:
-            pts_us = int(self.kare_indeks * 1_000_000 // self.fps)
-            self.codec.queueInputBuffer(in_idx, 0, 0, pts_us, 4)
-        self._cikti_bosalt(son_kare=True)
-        self.codec.stop()
-        self.codec.release()
-        if self.muxer_basladi:
-            self.muxer.stop()
-        self.muxer.release()
+        try:
+            in_idx = self.codec.dequeueInputBuffer(10000)
+            if in_idx >= 0:
+                pts_us = int(self.kare_indeks * 1_000_000 // self.fps)
+                self.codec.queueInputBuffer(in_idx, 0, 0, pts_us, 4)
+            self._cikti_bosalt(son_kare=True)
+        except Exception:
+            pass
+        finally:
+            try:
+                self.codec.stop()
+                self.codec.release()
+            except Exception:
+                pass
+            if self.muxer_basladi:
+                try:
+                    self.muxer.stop()
+                except Exception:
+                    pass
+            try:
+                self.muxer.release()
+            except Exception:
+                pass
 
 def _video_yazici_olustur(cikis_yolu, genislik, yukseklik, fps, log_cb=print):
     """Önce Android donanım kodlayıcısını, yoksa OpenCV codec'lerini dener."""
@@ -1431,90 +1448,95 @@ def video_duzenle_islem(
         log_cb("HATA: Cihazda uygun MP4 video kodlayıcı bulunamadı!")
         return False
 
-    bitis_hedef = bitis_sn if bitis_sn > baslangic_sn else sure_sn
-    log_cb(f"Video işleniyor ({hedef_w}x{hedef_h} | {cikis_fps:.1f} FPS | {baslangic_sn:.1f}-{bitis_hedef:.1f} sn)...")
-
-    android_basarili = False
     try:
-        from jnius import autoclass
-        MediaMetadataRetriever = autoclass("android.media.MediaMetadataRetriever")
+        bitis_hedef = bitis_sn if bitis_sn > baslangic_sn else sure_sn
+        log_cb(f"Video işleniyor ({hedef_w}x{hedef_h} | {cikis_fps:.1f} FPS | {baslangic_sn:.1f}-{bitis_hedef:.1f} sn)...")
 
-        def _retriever_ile_yaz(kaynak_yol, bas_s, bit_s, donustur_uygula=True):
-            ret_obj = MediaMetadataRetriever()
-            ret_obj.setDataSource(kaynak_yol)
-            s_str = ret_obj.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-            max_s = (int(s_str) / 1000.0) if s_str else 0.0
-            son_s = min(max_s, bit_s) if bit_s > 0 else max_s
+        android_basarili = False
+        try:
+            from jnius import autoclass
+            MediaMetadataRetriever = autoclass("android.media.MediaMetadataRetriever")
 
-            adim_us = int(1_000_000 / max(1.0, cikis_fps))
-            su_an_us = int(max(0.0, bas_s) * 1_000_000)
-            bitis_us = int(son_s * 1_000_000)
-            sayac = 0
+            def _retriever_ile_yaz(kaynak_yol, bas_s, bit_s, donustur_uygula=True):
+                ret_obj = MediaMetadataRetriever()
+                ret_obj.setDataSource(kaynak_yol)
+                s_str = ret_obj.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                max_s = (int(s_str) / 1000.0) if s_str else 0.0
+                son_s = min(max_s, bit_s) if bit_s > 0 else max_s
 
-            while su_an_us <= bitis_us:
-                bmp = ret_obj.getFrameAtTime(su_an_us, 3)
-                if bmp is not None:
-                    bgr = _android_bitmap_to_bgr(bmp)
-                    bmp.recycle()
-                    if bgr is not None:
-                        if donustur_uygula:
-                            bgr = _kare_isle(bgr)
-                        if bgr.shape[1] != hedef_w or bgr.shape[0] != hedef_h:
-                            interp = cv2.INTER_AREA if hedef_w < bgr.shape[1] else cv2.INTER_CUBIC
-                            bgr = cv2.resize(bgr, (hedef_w, hedef_h), interpolation=interp)
-                        out.write(bgr)
-                        sayac += 1
-                        if sayac % 45 == 0:
-                            log_cb(f" — {sayac} kare yazıldı...")
-                su_an_us += adim_us
-            ret_obj.release()
-            return sayac
+                adim_us = int(1_000_000 / max(1.0, cikis_fps))
+                su_an_us = int(max(0.0, bas_s) * 1_000_000)
+                bitis_us = int(son_s * 1_000_000)
+                sayac = 0
 
-        yazilan = _retriever_ile_yaz(video_yolu, baslangic_sn, bitis_hedef, donustur_uygula=True)
-        if yazilan > 0:
-            if ek_video_yolu and os.path.exists(ek_video_yolu):
-                log_cb(f"Ek video ekleniyor: {os.path.basename(ek_video_yolu)}...")
-                _retriever_ile_yaz(ek_video_yolu, 0.0, 0.0, donustur_uygula=False)
-            android_basarili = True
-    except ImportError:
-        pass
-    except Exception as e:
-        log_cb(f"Android yazıcı uyarısı: {e}")
+                while su_an_us <= bitis_us:
+                    bmp = ret_obj.getFrameAtTime(su_an_us, 3)
+                    if bmp is not None:
+                        bgr = _android_bitmap_to_bgr(bmp)
+                        bmp.recycle()
+                        if bgr is not None:
+                            if donustur_uygula:
+                                bgr = _kare_isle(bgr)
+                            if bgr.shape[1] != hedef_w or bgr.shape[0] != hedef_h:
+                                interp = cv2.INTER_AREA if hedef_w < bgr.shape[1] else cv2.INTER_CUBIC
+                                bgr = cv2.resize(bgr, (hedef_w, hedef_h), interpolation=interp)
+                            out.write(bgr)
+                            sayac += 1
+                            if sayac % 45 == 0:
+                                log_cb(f" — {sayac} kare yazıldı...")
+                    su_an_us += adim_us
+                ret_obj.release()
+                return sayac
 
-    if not android_basarili:
-        cap = cv2.VideoCapture(video_yolu)
-        bas_k = int(baslangic_sn * kaynak_fps)
-        bit_k = int(bitis_hedef * kaynak_fps)
-        cap.set(cv2.CAP_PROP_POS_FRAMES, bas_k)
-        idx = bas_k
-        adim_oran = kaynak_fps / cikis_fps
-        sonraki_hedef_k = float(bas_k)
-        while idx < bit_k:
-            ret, frame = cap.read()
-            if not ret or frame is None:
-                break
-            if idx >= int(round(sonraki_hedef_k)):
-                isl = _kare_isle(frame)
-                if isl.shape[1] != hedef_w or isl.shape[0] != hedef_h:
-                    interp = cv2.INTER_AREA if hedef_w < isl.shape[1] else cv2.INTER_CUBIC
-                    isl = cv2.resize(isl, (hedef_w, hedef_h), interpolation=interp)
-                out.write(isl)
-                sonraki_hedef_k += adim_oran
-            idx += 1
-        cap.release()
+            yazilan = _retriever_ile_yaz(video_yolu, baslangic_sn, bitis_hedef, donustur_uygula=True)
+            if yazilan > 0:
+                if ek_video_yolu and os.path.exists(ek_video_yolu):
+                    log_cb(f"Ek video ekleniyor: {os.path.basename(ek_video_yolu)}...")
+                    _retriever_ile_yaz(ek_video_yolu, 0.0, 0.0, donustur_uygula=False)
+                android_basarili = True
+        except ImportError:
+            pass
+        except Exception as e:
+            log_cb(f"Android yazıcı uyarısı: {e}")
 
-        if ek_video_yolu and os.path.exists(ek_video_yolu):
-            cap2 = cv2.VideoCapture(ek_video_yolu)
-            while True:
-                ret2, frame2 = cap2.read()
-                if not ret2 or frame2 is None:
+        if not android_basarili:
+            cap = cv2.VideoCapture(video_yolu)
+            bas_k = int(baslangic_sn * kaynak_fps)
+            bit_k = int(bitis_hedef * kaynak_fps)
+            cap.set(cv2.CAP_PROP_POS_FRAMES, bas_k)
+            idx = bas_k
+            adim_oran = kaynak_fps / cikis_fps
+            sonraki_hedef_k = float(bas_k)
+            while idx < bit_k:
+                ret, frame = cap.read()
+                if not ret or frame is None:
                     break
-                if frame2.shape[1] != hedef_w or frame2.shape[0] != hedef_h:
-                    interp = cv2.INTER_AREA if hedef_w < frame2.shape[1] else cv2.INTER_CUBIC
-                    frame2 = cv2.resize(frame2, (hedef_w, hedef_h), interpolation=interp)
-                out.write(frame2)
-            cap2.release()
+                if idx >= int(round(sonraki_hedef_k)):
+                    isl = _kare_isle(frame)
+                    if isl.shape[1] != hedef_w or isl.shape[0] != hedef_h:
+                        interp = cv2.INTER_AREA if hedef_w < isl.shape[1] else cv2.INTER_CUBIC
+                        isl = cv2.resize(isl, (hedef_w, hedef_h), interpolation=interp)
+                    out.write(isl)
+                    sonraki_hedef_k += adim_oran
+                idx += 1
+            cap.release()
 
-    out.release()
-    log_cb(f"TAMAMLANDI! Video kaydedildi: {os.path.basename(cikis_yolu)}")
-    return True
+            if ek_video_yolu and os.path.exists(ek_video_yolu):
+                cap2 = cv2.VideoCapture(ek_video_yolu)
+                while True:
+                    ret2, frame2 = cap2.read()
+                    if not ret2 or frame2 is None:
+                        break
+                    if frame2.shape[1] != hedef_w or frame2.shape[0] != hedef_h:
+                        interp = cv2.INTER_AREA if hedef_w < frame2.shape[1] else cv2.INTER_CUBIC
+                        frame2 = cv2.resize(frame2, (hedef_w, hedef_h), interpolation=interp)
+                    out.write(frame2)
+                cap2.release()
+
+        log_cb(f"TAMAMLANDI! Video kaydedildi: {os.path.basename(cikis_yolu)}")
+        return True
+    finally:
+        try:
+            out.release()
+        except Exception:
+            pass

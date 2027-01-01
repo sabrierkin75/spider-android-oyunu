@@ -161,11 +161,11 @@ class DosyaSeciciPopup(Popup):
             (0.27, 0.23, 0.19, 1),
         ]
 
-        norm_mevcut = os.path.normpath(self.mevcut_yol)
-        norm_baslangic = os.path.normpath(BASLANGIC_DIZINI)
+        norm_mevcut = os.path.realpath(self.mevcut_yol)
+        norm_baslangic = os.path.realpath(BASLANGIC_DIZINI)
         ust_yol = os.path.dirname(norm_mevcut)
 
-        if norm_mevcut != norm_baslangic and ust_yol and ust_yol != norm_mevcut and len(norm_mevcut) > len(norm_baslangic):
+        if ust_yol and ust_yol != norm_mevcut and norm_mevcut != norm_baslangic:
             btn_ust = Button(
                 text="[ ... ]  Üst Klasöre Çık", size_hint_y=None, height="42dp",
                 background_normal="", background_color=(0.32, 0.22, 0.22, 1),
@@ -218,6 +218,7 @@ class DosyaSeciciPopup(Popup):
             self.liste_izgara.add_widget(btn)
             self.dosya_butonlari.append(btn)
             idx += 1
+
     def _klasore_gir(self, yeni_yol):
         self.mevcut_yol = yeni_yol
         self._listeyi_yenile()
@@ -1534,11 +1535,27 @@ class BoyamaTuvali(Widget):
     def _renk_al(self, pt):
         if self.pil_img is None:
             return
-        r, g, b, a = self.pil_img.getpixel(pt)
+        px = max(0, min(self.resim_w - 1, pt[0]))
+        py = max(0, min(self.resim_h - 1, pt[1]))
+        r, g, b, a = self.pil_img.getpixel((px, py))
         if a > 0:
             self.aktif_renk = (r, g, b, a)
             if self.renk_degisti_cb:
                 self.renk_degisti_cb(self.aktif_renk)
+
+    def _kova_doldur(self, pt):
+        if self.pil_img is None:
+            return
+        px = max(0, min(self.resim_w - 1, pt[0]))
+        py = max(0, min(self.resim_h - 1, pt[1]))
+        self._gecmise_ekle()
+        ImageDraw.floodfill(self.pil_img, (px, py), self.aktif_renk, thresh=25)
+        if self.simetri_modu != "yok":
+            ap = self._ayna_noktasi((px, py))
+            apx = max(0, min(self.resim_w - 1, ap[0]))
+            apy = max(0, min(self.resim_h - 1, ap[1]))
+            ImageDraw.floodfill(self.pil_img, (apx, apy), self.aktif_renk, thresh=25)
+        self._doku_guncelle()
 
     def _katmanli_ciz(self, cizim_fn):
         if self.aktif_renk[3] == 255:
@@ -1585,15 +1602,6 @@ class BoyamaTuvali(Widget):
                     cizim.line([ap1, ap2], fill=self.aktif_renk, width=cap * 2)
                     cizim.ellipse([ap2[0] - cap, ap2[1] - cap, ap2[0] + cap, ap2[1] + cap], fill=self.aktif_renk)
             self._katmanli_ciz(_uygula)
-        self._doku_guncelle()
-
-    def _kova_doldur(self, pt):
-        if self.pil_img is None:
-            return
-        self._gecmise_ekle()
-        ImageDraw.floodfill(self.pil_img, pt, self.aktif_renk, thresh=25)
-        if self.simetri_modu != "yok":
-            ImageDraw.floodfill(self.pil_img, self._ayna_noktasi(pt), self.aktif_renk, thresh=25)
         self._doku_guncelle()
 
     def _yildiz_parcalari_uret(self, merkez, bitis, kenar):
