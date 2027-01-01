@@ -1022,7 +1022,7 @@ class CreatureOverlayApp(App):
             scroll_container.bind(pos=_update_scroll_bg, size=_update_scroll_bg)
             self.about_label = Label(
                 text="[color=45b870][b]SPIDER ANDROID[/b][/color]\n\n"
-                     "[b]Sürüm:[/b] v1.4.4\n"
+                     "[b]Sürüm:[/b] v1.4.5\n"
                      "[b]Geliştiren:[/b] Sabri Erkin\n"
                      "[b]Altyapı:[/b] Kivy Saf OpenGL\n\n"
                      "Orijinali [b]Desperado[/b]'nun [b]Spider v0.9.5[/b] adlı symbian uygulamasıdır. Ben biraz geliştirmeye çalıştım ve androidde çalışacak hale getirdim.\n\n"
