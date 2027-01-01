@@ -21,6 +21,27 @@ def _hedef_dosyalari_al(kaynak_yol, uzantilar=DESTEKLENEN_RESIMLER):
         return kaynak_yol, dosyalar
     return kaynak_yol, []
 
+def guvenli_cikti_klasoru(kaynak_yol, ek_etiket="Sonuclar", ozel_alt_ad=None):
+    """Android kök dizin (/storage/emulated/0) izin hatasını önleyerek güvenli çıktı klasörü yolu üretir."""
+    norm_yol = os.path.normpath(kaynak_yol)
+    ana_dizin = os.path.dirname(norm_yol) if os.path.isfile(norm_yol) else norm_yol
+    gercek_dizin = os.path.realpath(ana_dizin)
+
+    if ozel_alt_ad:
+        return os.path.join(ana_dizin, ozel_alt_ad)
+
+    kok_mu = (
+        ana_dizin in ("/storage/emulated/0", "/sdcard", "/")
+        or gercek_dizin in ("/storage/emulated/0", "/sdcard", "/")
+        or os.path.dirname(gercek_dizin) in ("/storage/emulated", "/mnt")
+    )
+
+    if kok_mu:
+        temiz_etiket = ek_etiket.strip("_").capitalize() + "_Sonuclar"
+        return os.path.join(ana_dizin, temiz_etiket)
+
+    return f"{ana_dizin}_{ek_etiket.strip('_')}"
+
 def cv2_oku_guvenli(dosya_yolu, flags=cv2.IMREAD_UNCHANGED):
     """Türkçe karakter içeren dosya yollarını OpenCV ile hatasız okur."""
     try:
@@ -394,6 +415,7 @@ def dosya_isimlerini_temizle(hedef_dizin, silinecek_metin, log_cb=print):
 def dinamik_kareleri_kirp(hedef_dizin, cikis_klasoru, miktarlar, log_cb=print):
     os.makedirs(cikis_klasoru, exist_ok=True)
     hedef_dizin, dosyalar = _hedef_dosyalari_al(hedef_dizin)
+    sayac = 0
     for dosya in dosyalar:
         resim = cv2_oku_guvenli(os.path.join(hedef_dizin, dosya), cv2.IMREAD_UNCHANGED)
         if resim is None:
@@ -404,9 +426,12 @@ def dinamik_kareleri_kirp(hedef_dizin, cikis_klasoru, miktarlar, log_cb=print):
         sol = miktarlar.get(3, 0)
         sag = w - miktarlar.get(4, 0)
         if sag <= sol or alt <= ust:
+            log_cb(f" — Atlandı (kırpma boyutu resimden büyük): {dosya}")
             continue
         cv2_yaz_guvenli(os.path.join(cikis_klasoru, dosya), resim[ust:alt, sol:sag])
         log_cb(f" — Kırpıldı: {dosya}")
+        sayac += 1
+    log_cb(f"TAMAMLANDI! {sayac} dosya '{os.path.basename(cikis_klasoru)}' klasörüne kaydedildi.")
 
 def toplu_dondur_ve_aynala(hedef_dizin, action, log_cb=print):
     hedef_dizin, dosyalar = _hedef_dosyalari_al(hedef_dizin)

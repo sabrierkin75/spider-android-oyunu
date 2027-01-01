@@ -996,7 +996,7 @@ class MedyaStudyosuApp(App):
             try:
                 secilen = d["klasor"]
                 ana_dizin = os.path.dirname(secilen) if os.path.isfile(secilen) else secilen
-                kayit = os.path.join(ana_dizin, d["cikti"] or "Seffaf_Sonuclar")
+                kayit = motor.guvenli_cikti_klasoru(secilen, ozel_alt_ad=d["cikti"] or "Seffaf_Sonuclar")
                 os.makedirs(kayit, exist_ok=True)
                 if os.path.isfile(secilen):
                     resimler = [os.path.basename(secilen)]
@@ -1113,23 +1113,33 @@ class MedyaStudyosuApp(App):
             {"id": "sag", "tip": "metin", "etiket": "Sağ (px):", "varsayilan": "0"},
         ]
         def baslat(d):
-            if not d["klasor"]: return self.log("HATA: Klasör veya dosya seçilmedi!")
+            if not d["klasor"]:
+                return self.log("HATA: Klasör veya dosya seçilmedi!")
             secilen = d["klasor"]
-            ana_dizin = os.path.dirname(secilen) if os.path.isfile(secilen) else secilen
+            cikis_klasoru = motor.guvenli_cikti_klasoru(secilen, ek_etiket="kirpilmis")
             miktar = {
                 1: guvenli_int(d["ust"], 0),
                 2: guvenli_int(d["alt"], 0),
                 3: guvenli_int(d["sol"], 0),
                 4: guvenli_int(d["sag"], 0)
             }
-            self.arka_planda_calistir(lambda: motor.dinamik_kareleri_kirp(secilen, f"{ana_dizin}_kirpilmis", miktar, self.log))
+            self.arka_planda_calistir(lambda: motor.dinamik_kareleri_kirp(secilen, cikis_klasoru, miktar, self.log))
+
+            miktar = {
+                1: guvenli_int(d["ust"], 0),
+                2: guvenli_int(d["alt"], 0),
+                3: guvenli_int(d["sol"], 0),
+                4: guvenli_int(d["sag"], 0)
+            }
+            self.arka_planda_calistir(lambda: motor.dinamik_kareleri_kirp(secilen, cikis_klasoru, miktar, self.log))
 
         popup = AyarPopup("Kenar Kırpma", alanlar, baslat)
         btn_onizle = Button(text="Önizle", background_color=(0.20, 0.48, 0.78, 1), bold=True)
 
         def _kirp_onizle(*a):
             secilen = popup.degerler.get("klasor")
-            if not secilen: return self.log("Önizleme için önce bir klasör veya dosya seçin!")
+            if not secilen:
+                return self.log("Önizleme için önce bir klasör veya dosya seçin!")
             u = max(0, guvenli_int(popup.widgetlar["ust"].text, 0))
             alt = max(0, guvenli_int(popup.widgetlar["alt"].text, 0))
             sol = max(0, guvenli_int(popup.widgetlar["sol"].text, 0))
@@ -1230,14 +1240,13 @@ class MedyaStudyosuApp(App):
 
             if os.path.isfile(kaynak) and kaynak.lower().endswith(".gif"):
                 ad, _ = os.path.splitext(os.path.basename(kaynak))
-                cikis = os.path.join(os.path.dirname(kaynak), f"{ad}_odakli")
+                cikis = motor.guvenli_cikti_klasoru(kaynak, ozel_alt_ad=f"{ad}_odakli")
                 self.arka_planda_calistir(
                     lambda: motor.gif_karelerini_ayir_ve_merkezle(kaynak, cikis, True, govde, kanat, tuval, self.log)
                 )
             else:
-                ana_dizin = os.path.dirname(kaynak) if os.path.isfile(kaynak) else kaynak
                 ad = os.path.splitext(os.path.basename(kaynak))[0] if os.path.isfile(kaynak) else os.path.basename(kaynak)
-                cikis = os.path.join(ana_dizin, f"{ad}_odakli")
+                cikis = motor.guvenli_cikti_klasoru(kaynak, ozel_alt_ad=f"{ad}_odakli")
                 self.arka_planda_calistir(
                     lambda: motor.resimleri_roket_merkezle(kaynak, cikis, govde, kanat, tuval, self.log)
                 )
@@ -1354,7 +1363,7 @@ class MedyaStudyosuApp(App):
             yg = int(val) if "Genişlik" in d["tip"] else None
             yy = int(val) if "Yükseklik" in d["tip"] else None
             yz = (val / 100.0) if "Yüzde" in d["tip"] else None
-            cikis = os.path.join(ana_dizin, d["cikti"] or "Boyutlandirilmis")
+            cikis = motor.guvenli_cikti_klasoru(secilen, ozel_alt_ad=d["cikti"] or "Boyutlandirilmis")
             self.arka_planda_calistir(lambda: motor.resimleri_orantili_boyutlandir(secilen, cikis, yg, yy, yz, self.log))
         AyarPopup("Boyutlandır", alanlar, baslat).open()
 
@@ -1447,7 +1456,7 @@ class MedyaStudyosuApp(App):
 
             secilen = d["klasor"]
             ana_dizin = os.path.dirname(secilen) if os.path.isfile(secilen) else secilen
-            cikis = os.path.join(ana_dizin, d["cikti"] or "Genisletilmis_Kanvas")
+            cikis = motor.guvenli_cikti_klasoru(secilen, ozel_alt_ad=d["cikti"] or "Genisletilmis_Kanvas")
             self.arka_planda_calistir(lambda: motor.tuval_boyutunu_genislet_gelismis(secilen, cikis, "hedef_boyut", None, hw, hh, hiza, dtip, bgra, self.log))
 
         popup = AyarPopup("Kanvas Genişlet", alanlar, baslat)

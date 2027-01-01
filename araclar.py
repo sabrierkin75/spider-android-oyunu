@@ -846,7 +846,8 @@ class ManuelHizalamaPopup(Popup):
             dosyalar = [f for f in ham_liste if f.lower().endswith(uzantilar)]
             dosyalar.sort(key=lambda m: [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', m)])
 
-        self.cikis_klasor = f"{self.kaynak_klasor}_hizali"
+        import motor
+        self.cikis_klasor = motor.guvenli_cikti_klasoru(self.kaynak_klasor, ek_etiket="hizali")
         self.dosyalar = dosyalar
         self.indeks = 0
         self.kaydedilen_yollar = []
