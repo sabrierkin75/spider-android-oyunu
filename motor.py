@@ -285,7 +285,7 @@ class KivySpiderEntity:
         if self.is_grabbed:
             self.grab_timer += dt
             oran = min(1.0, self.grab_timer / 3.0)
-            scale_mult = 1.0 + (oran * 0.5)
+            scale_mult = 1.0 + (oran * 0.65)
             if hasattr(self, 'scale_transform'):
                 fx = -1 if self.scale_transform.x < 0 else 1
                 fy = -1 if self.scale_transform.y < 0 else 1
@@ -295,6 +295,27 @@ class KivySpiderEntity:
 
             if hasattr(self, 'body_color'):
                 self.body_color.rgba = (1.0, 1.0 - (oran * 0.85), 1.0 - (oran * 0.85), 1.0)
+
+            # Titreme (Shake) efekti: Tutulma süresi arttıkça şiddetlenir
+            titreme_gucu = (oran ** 1.5) * (self.size * 0.14)
+            titreme_x = random.uniform(-titreme_gucu, titreme_gucu)
+            titreme_y = random.uniform(-titreme_gucu, titreme_gucu)
+            self.canvas_widget.pos = (self.x + titreme_x, self.y + titreme_y)
+
+            if hasattr(self, 'rect_mesh') and hasattr(self, 'rect_w'):
+                self.rect_mesh.pos = (
+                    self.x + titreme_x + (self.size - self.rect_w) / 2,
+                    self.y + titreme_y + (self.size - self.rect_h) / 2
+                )
+            if hasattr(self, 'super_glow') and hasattr(self, 'rect_w'):
+                glow_factor = 1.25 if self.size <= 150 else (1.1 + 22.5 / self.size)
+                glow_w, glow_h = self.rect_w * glow_factor, self.rect_h * glow_factor
+                self.super_glow.pos = (
+                    self.x + titreme_x + (self.size - glow_w) / 2,
+                    self.y + titreme_y + (self.size - glow_h) / 2
+                )
+            if hasattr(self, 'rot_transform'):
+                self.rot_transform.origin = self.canvas_widget.center
 
             if self.grab_timer >= 3.0:
                 app = App.get_running_app()
@@ -629,7 +650,8 @@ class KivySpiderEntity:
                     fx = -1
 
         self.rot_transform.angle = t_ang + (self.roll_angle * fx)
-        self.scale_transform.x, self.scale_transform.y = fx, fy
+        grab_scale = 1.0 + (min(1.0, self.grab_timer / 3.0) * 0.65) if self.is_grabbed else 1.0
+        self.scale_transform.x, self.scale_transform.y = fx * grab_scale, fy * grab_scale
 
         if self.textures and self.anim_time > (local.get("anim_speed", 80) / 1000.0) and self.total_frames > 0:
             if self.is_grabbed or math.sqrt(self.vx ** 2 + self.vy ** 2) > 5:
