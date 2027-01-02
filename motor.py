@@ -597,14 +597,28 @@ class KivySpiderEntity:
         app = App.get_running_app()
         st = settings if (settings and isinstance(settings, dict)) else (app.settings if app else {})
         local = st.get("folder_settings", {}).get(self.assigned_folder, st)
-        self.canvas_widget.pos = (self.x, self.y)
+
+        titreme_x = titreme_y = 0.0
+        if self.is_grabbed and self.grab_timer > 0.15:
+            oran = min(1.0, self.grab_timer / 3.0)
+            titreme_gucu = (oran ** 1.3) * (self.size * 0.16)
+            titreme_x = random.uniform(-titreme_gucu, titreme_gucu)
+            titreme_y = random.uniform(-titreme_gucu, titreme_gucu)
+
+        self.canvas_widget.pos = (self.x + titreme_x, self.y + titreme_y)
 
         if hasattr(self, 'rect_mesh') and hasattr(self, 'rect_w'):
-            self.rect_mesh.pos = (self.x + (self.size - self.rect_w) / 2, self.y + (self.size - self.rect_h) / 2)
+            self.rect_mesh.pos = (
+                self.x + titreme_x + (self.size - self.rect_w) / 2,
+                self.y + titreme_y + (self.size - self.rect_h) / 2
+            )
         if hasattr(self, 'super_glow') and hasattr(self, 'rect_w'):
             glow_factor = 1.25 if self.size <= 150 else (1.1 + 22.5 / self.size)
             glow_w, glow_h = self.rect_w * glow_factor, self.rect_h * glow_factor
-            self.super_glow.pos = (self.x + (self.size - glow_w) / 2, self.y + (self.size - glow_h) / 2)
+            self.super_glow.pos = (
+                self.x + titreme_x + (self.size - glow_w) / 2,
+                self.y + titreme_y + (self.size - glow_h) / 2
+            )
 
         self.rot_transform.origin = self.scale_transform.origin = self.canvas_widget.center
         move_deg = math.degrees(self.angle) % 360
